@@ -2,15 +2,14 @@
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 
 namespace Azure.Functions.Sdk;
 
 /// <summary>
 /// Helpers for reading assembly-level custom attributes directly from metadata via
-/// <see cref="MetadataReader"/>, without resolving the assemblies that define those attributes.
-/// This mirrors the previous Cecil-based behavior: attribute types are matched by their metadata
-/// type name, so extensions can be detected even when the attribute-defining assembly (e.g.
-/// <c>Microsoft.Azure.WebJobs.Host</c>) is intentionally absent from the scanned payload.
+/// <see cref="MetadataReader"/>. Attribute types are matched by metadata name before dependencies
+/// are inspected, so the assembly defining a recognized marker attribute can be absent.
 /// </summary>
 internal static class ReflectionExtensions
 {
@@ -30,41 +29,84 @@ internal static class ReflectionExtensions
         }
 
         /// <summary>
-        /// Walks the attribute type's inheritance chain by metadata name (no assembly resolution),
-        /// checking whether any type in the chain matches <paramref name="targetFullName"/>.
+        /// Walks the attribute type's inheritance chain by metadata name, inspecting sibling assemblies
+        /// when a base type is external and has not already matched <paramref name="targetFullName"/>.
         /// </summary>
         /// <param name="reader">The metadata reader for the scanned assembly.</param>
         /// <param name="attribute">The custom attribute to inspect.</param>
         /// <param name="targetFullName">The full name to match against.</param>
         /// <param name="comparison">The string comparison to use.</param>
+        /// <param name="assemblyPath">The scanned assembly path, used to locate sibling dependencies.</param>
         /// <returns><c>true</c> if a matching type is found; otherwise <c>false</c>.</returns>
-        public bool AttributeInheritsFrom(CustomAttribute attribute, string targetFullName, StringComparison comparison)
+        public bool AttributeInheritsFrom(
+            CustomAttribute attribute, string targetFullName, StringComparison comparison, string assemblyPath)
         {
             Throw.IfNull(reader);
             EntityHandle typeHandle = GetAttributeTypeHandle(reader, attribute.Constructor);
-            while (!typeHandle.IsNil)
+            return TypeInheritsFrom(
+                reader, typeHandle, targetFullName, comparison, Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!, []);
+        }
+    }
+
+    private static bool TypeInheritsFrom(
+        MetadataReader reader, EntityHandle typeHandle, string targetFullName, StringComparison comparison,
+        string assemblyDirectory, HashSet<(Guid ModuleId, EntityHandle Handle)> visitedTypes)
+    {
+        Guid moduleId = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+        while (!typeHandle.IsNil && visitedTypes.Add((moduleId, typeHandle)))
+        {
+            string? fullName = GetTypeFullName(reader, typeHandle);
+            if (string.Equals(fullName, targetFullName, comparison))
             {
-                string? fullName = GetTypeFullName(reader, typeHandle);
-                if (fullName is not null && string.Equals(fullName, targetFullName, comparison))
-                {
-                    return true;
-                }
+                return true;
+            }
 
-                // We can only follow the base-type chain for types defined in this assembly. When the
-                // attribute (or a base type) is an external TypeReference, its base type lives in another
-                // assembly that we deliberately do not resolve, so the walk stops here. This mirrors the
-                // previous Cecil behavior where an unresolvable base type ended the walk; in practice every
-                // real usage matches on the first (TypeReference) check.
-                if (typeHandle.Kind != HandleKind.TypeDefinition)
-                {
-                    break;
-                }
-
+            if (typeHandle.Kind == HandleKind.TypeDefinition)
+            {
                 typeHandle = reader.GetTypeDefinition((TypeDefinitionHandle)typeHandle).BaseType;
+                continue;
+            }
+
+            if (typeHandle.Kind != HandleKind.TypeReference)
+            {
+                return false;
+            }
+
+            EntityHandle scope = reader.GetTypeReference((TypeReferenceHandle)typeHandle).ResolutionScope;
+            while (scope.Kind == HandleKind.TypeReference)
+            {
+                scope = reader.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
+            }
+
+            if (scope.Kind != HandleKind.AssemblyReference)
+            {
+                return false;
+            }
+
+            AssemblyReference assembly = reader.GetAssemblyReference((AssemblyReferenceHandle)scope);
+            string assemblyName = reader.GetString(assembly.Name);
+            string dependencyPath = Path.Combine(assemblyDirectory, assemblyName + ".dll");
+            if (!File.Exists(dependencyPath))
+            {
+                return false;
+            }
+
+            using FileStream stream = File.OpenRead(dependencyPath);
+            using PEReader peReader = new(stream);
+            MetadataReader dependencyReader = peReader.GetMetadataReader();
+            foreach (TypeDefinitionHandle handle in dependencyReader.TypeDefinitions)
+            {
+                if (string.Equals(GetTypeFullName(dependencyReader, handle), fullName, StringComparison.Ordinal))
+                {
+                    return TypeInheritsFrom(
+                        dependencyReader, handle, targetFullName, comparison, assemblyDirectory, visitedTypes);
+                }
             }
 
             return false;
         }
+
+        return false;
     }
 
     extension(CustomAttribute attribute)
@@ -100,9 +142,19 @@ internal static class ReflectionExtensions
         {
             case HandleKind.TypeReference:
                 TypeReference typeRef = reader.GetTypeReference((TypeReferenceHandle)typeHandle);
+                if (typeRef.ResolutionScope.Kind == HandleKind.TypeReference)
+                {
+                    return $"{GetTypeFullName(reader, typeRef.ResolutionScope)}+{reader.GetString(typeRef.Name)}";
+                }
+
                 return Combine(reader.GetString(typeRef.Namespace), reader.GetString(typeRef.Name));
             case HandleKind.TypeDefinition:
                 TypeDefinition typeDef = reader.GetTypeDefinition((TypeDefinitionHandle)typeHandle);
+                if (!typeDef.GetDeclaringType().IsNil)
+                {
+                    return $"{GetTypeFullName(reader, typeDef.GetDeclaringType())}+{reader.GetString(typeDef.Name)}";
+                }
+
                 return Combine(reader.GetString(typeDef.Namespace), reader.GetString(typeDef.Name));
             default:
                 return null;

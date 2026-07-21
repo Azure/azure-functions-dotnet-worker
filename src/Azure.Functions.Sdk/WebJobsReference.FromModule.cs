@@ -37,7 +37,7 @@ public sealed partial class WebJobsReference
         foreach (CustomAttributeHandle handle in reader.GetAssemblyDefinition().GetCustomAttributes())
         {
             CustomAttribute attribute = reader.GetCustomAttribute(handle);
-            if (!IsWebJobsStartupAttribute(reader, attribute, logger))
+            if (!IsWebJobsStartupAttribute(reader, attribute, assemblyPath, logger))
             {
                 continue;
             }
@@ -82,19 +82,19 @@ public sealed partial class WebJobsReference
             $"Unexpected constructor signature for startup attribute '{reader.GetAttributeTypeName(attribute)}'.");
     }
 
-    private static bool IsWebJobsStartupAttribute(MetadataReader reader, CustomAttribute attribute, ILogger logger)
+    private static bool IsWebJobsStartupAttribute(
+        MetadataReader reader, CustomAttribute attribute, string assemblyPath, ILogger logger)
     {
         try
         {
-            // Match by metadata type name, walking the attribute's base-type chain only as far as types
-            // defined in the scanned assembly. This never resolves the (intentionally absent) assembly
-            // that defines WebJobsStartupAttribute, mirroring the previous Cecil-based behavior.
+            // Match known marker names before resolving their definitions, since the assemblies
+            // defining WebJobsStartupAttribute and FunctionsStartupAttribute may be absent.
             return reader.AttributeInheritsFrom(
-                attribute, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase)
+                attribute, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath)
                 || reader.AttributeInheritsFrom(
-                    attribute, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase);
+                    attribute, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath);
         }
-        catch (BadImageFormatException ex)
+        catch (Exception ex) when (ex is FileNotFoundException or BadImageFormatException)
         {
             logger.LogDebug(
                 "Error checking a custom attribute because its metadata could not be read."

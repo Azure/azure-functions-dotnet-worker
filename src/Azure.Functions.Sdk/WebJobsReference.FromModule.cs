@@ -60,7 +60,7 @@ public sealed partial class WebJobsReference
         out string name)
     {
         ImmutableArray<CustomAttributeTypedArgument<string>> arguments =
-            MetadataAttributeReader.DecodeArguments(attribute).FixedArguments;
+            ReflectionExtensions.DecodeArguments(attribute).FixedArguments;
         if (arguments.Length == 1
             && string.Equals(arguments[0].Type, TypeType, StringComparison.Ordinal))
         {
@@ -79,7 +79,7 @@ public sealed partial class WebJobsReference
         }
 
         throw new InvalidOperationException(
-            $"Unexpected constructor signature for startup attribute '{MetadataAttributeReader.GetAttributeTypeName(reader, attribute)}'.");
+            $"Unexpected constructor signature for startup attribute '{reader.GetAttributeTypeName(attribute)}'.");
     }
 
     private static bool IsWebJobsStartupAttribute(MetadataReader reader, CustomAttribute attribute, ILogger logger)
@@ -89,10 +89,10 @@ public sealed partial class WebJobsReference
             // Match by metadata type name, walking the attribute's base-type chain only as far as types
             // defined in the scanned assembly. This never resolves the (intentionally absent) assembly
             // that defines WebJobsStartupAttribute, mirroring the previous Cecil-based behavior.
-            return MetadataAttributeReader.AttributeInheritsFrom(
-                reader, attribute, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase)
-                || MetadataAttributeReader.AttributeInheritsFrom(
-                    reader, attribute, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase);
+            return reader.AttributeInheritsFrom(
+                attribute, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase)
+                || reader.AttributeInheritsFrom(
+                    attribute, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase);
         }
         catch (BadImageFormatException ex)
         {

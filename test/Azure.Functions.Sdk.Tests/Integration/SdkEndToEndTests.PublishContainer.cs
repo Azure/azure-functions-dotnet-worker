@@ -11,6 +11,49 @@ namespace Azure.Functions.Sdk.Tests.Integration;
 
 public partial class SdkEndToEndTests
 {
+    [Net11SdkTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrepareContainer_Net11_StagesBothRuntimes(bool useAspNetIntegration)
+    {
+        string publishPath = Path.Combine(TestRootPath, "publish");
+        WriteNet11ContainerProject(useAspNetIntegration);
+
+        await RunProcess("dotnet", "publish", "FunctionApp.csproj", "-c", "Release", "-o", publishPath);
+        string runtimeConfig = File.ReadAllText(Path.Combine(publishPath, "FunctionApp.runtimeconfig.json"));
+        runtimeConfig.Should().Contain("Microsoft.NETCore.App");
+        if (useAspNetIntegration)
+        {
+            runtimeConfig.Should().Contain("Microsoft.AspNetCore.App");
+        }
+        else
+        {
+            runtimeConfig.Should().NotContain("Microsoft.AspNetCore.App");
+        }
+
+        await RunProcess("dotnet", "msbuild", "FunctionApp.csproj",
+            "-t:_PrepareFunctionsChiseledContainer",
+            "-p:Configuration=Release",
+            "-p:_FunctionsUseChiseledContainer=true",
+            "-p:ContainerWorkingDirectory=/home/site/wwwroot",
+            $"-p:PublishDir={publishPath}{Path.DirectorySeparatorChar}");
+
+        string stagingParent = Path.Combine(TestRootPath, "obj", "Release", "net11.0", "azure_functions_container");
+        string stagingRoot = Directory.GetDirectories(stagingParent).Should().ContainSingle().Which;
+        string shared = Path.Combine(stagingRoot, "publish", "usr", "share", "dotnet", "shared");
+        string coreRuntime = Directory.GetDirectories(Path.Combine(shared, "Microsoft.NETCore.App"))
+            .Should().ContainSingle().Which;
+        string aspNetRuntime = Directory.GetDirectories(Path.Combine(shared, "Microsoft.AspNetCore.App"))
+            .Should().ContainSingle().Which;
+
+        if (!useAspNetIntegration)
+        {
+            Path.GetFileName(aspNetRuntime).Should().Be(Path.GetFileName(coreRuntime));
+        }
+        File.Exists(Path.Combine(coreRuntime, "Microsoft.NETCore.App.deps.json")).Should().BeTrue();
+        File.Exists(Path.Combine(aspNetRuntime, "Microsoft.AspNetCore.App.deps.json")).Should().BeTrue();
+    }
+
     [Net11ContainerTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -92,6 +135,8 @@ public partial class SdkEndToEndTests
             {
                 result.RootElement.GetProperty("runtimeDirectory").GetString()
                     .Should().StartWith("/usr/share/dotnet/shared/Microsoft.NETCore.App/11.");
+                string runtimes = await RunProcess("docker", "exec", container, "dotnet", "--list-runtimes");
+                runtimes.Should().Contain("Microsoft.NETCore.App 11.").And.Contain("Microsoft.AspNetCore.App 11.");
             }
         }
         finally
@@ -281,6 +326,17 @@ public partial class SdkEndToEndTests
         }
 
         return output + error;
+    }
+}
+
+internal sealed class Net11SdkTheoryAttribute : TheoryAttribute
+{
+    public Net11SdkTheoryAttribute()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("RUN_FUNCTIONS_CONTAINER_TESTS"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            Skip = "Requires .NET 11 SDK; set RUN_FUNCTIONS_CONTAINER_TESTS=true.";
+        }
     }
 }
 

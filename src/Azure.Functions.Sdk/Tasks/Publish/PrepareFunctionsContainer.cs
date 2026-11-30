@@ -161,9 +161,7 @@ public sealed class PrepareFunctionsContainer(IFileSystem fileSystem) : Microsof
                 return false;
             }
 
-            ITaskItem? knownFramework = KnownFrameworkReferences.FirstOrDefault(item =>
-                item.ItemSpec.Equals(name, StringComparison.OrdinalIgnoreCase)
-                && item.GetMetadata("TargetFramework").Equals(TargetFramework, StringComparison.OrdinalIgnoreCase));
+            ITaskItem? knownFramework = FindKnownFramework(name);
             if (knownFramework is null
                 || !NuGetVersion.TryParse(knownFramework.GetMetadata("LatestRuntimeFrameworkVersion"), out NuGetVersion? latest)
                 || requested.Major != latest.Major
@@ -201,7 +199,21 @@ public sealed class PrepareFunctionsContainer(IFileSystem fileSystem) : Microsof
             return false;
         }
 
-        if (aspNetVersion is not null && aspNetRequested is not null && aspNetVersion.CompareTo(coreVersion) > 0)
+        if (aspNetVersion is null)
+        {
+            ITaskItem? knownAspNet = FindKnownFramework(AspNetFramework);
+            if (knownAspNet is null
+                || !NuGetVersion.TryParse(knownAspNet.GetMetadata("LatestRuntimeFrameworkVersion"), out NuGetVersion? latest)
+                || latest.Major != coreVersion.Major
+                || latest.Minor != coreVersion.Minor)
+            {
+                Log.LogError(Strings.Container_UnsupportedFramework, AspNetFramework, coreVersion);
+                return false;
+            }
+
+            aspNetVersion = coreVersion;
+        }
+        else if (aspNetRequested is not null && aspNetVersion.CompareTo(coreVersion) > 0)
         {
             // ASP.NET Core's runtime configuration also requires the corresponding .NET Core runtime.
             if (!coreExact && (!aspNetVersion.IsPrerelease || coreRequested.IsPrerelease))
@@ -221,9 +233,14 @@ public sealed class PrepareFunctionsContainer(IFileSystem fileSystem) : Microsof
         }
 
         CoreRuntimeVersion = coreVersion.ToNormalizedString();
-        AspNetRuntimeVersion = aspNetVersion?.ToNormalizedString() ?? string.Empty;
+        AspNetRuntimeVersion = aspNetVersion.ToNormalizedString();
         return true;
     }
+
+    private ITaskItem? FindKnownFramework(string name) =>
+        KnownFrameworkReferences.FirstOrDefault(item =>
+            item.ItemSpec.Equals(name, StringComparison.OrdinalIgnoreCase)
+            && item.GetMetadata("TargetFramework").Equals(TargetFramework, StringComparison.OrdinalIgnoreCase));
 
     private static bool TryGetRuntimePolicy(JsonElement framework, JsonElement options, out bool exactVersion)
     {

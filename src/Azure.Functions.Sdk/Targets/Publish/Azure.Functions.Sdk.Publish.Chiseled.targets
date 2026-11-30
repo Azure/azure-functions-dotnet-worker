@@ -67,11 +67,10 @@
 
     <ItemGroup>
       <_FunctionsContainerCorePack Include="@(_FunctionsContainerResolvedRuntime->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App'))" />
-      <_FunctionsContainerAspNetPack Include="@(_FunctionsContainerResolvedRuntime->WithMetadataValue('FrameworkName', 'Microsoft.AspNetCore.App'))"
-                                    Condition="'$(_FunctionsAspNetRuntimeVersion)' != ''" />
+      <_FunctionsContainerAspNetPack Include="@(_FunctionsContainerResolvedRuntime->WithMetadataValue('FrameworkName', 'Microsoft.AspNetCore.App'))" />
     </ItemGroup>
 
-    <Error Condition="@(_FunctionsContainerCorePack->Count()) != 1 or ('$(_FunctionsAspNetRuntimeVersion)' != '' and @(_FunctionsContainerAspNetPack->Count()) != 1)"
+    <Error Condition="@(_FunctionsContainerCorePack->Count()) != 1 or @(_FunctionsContainerAspNetPack->Count()) != 1"
            Text="Unable to resolve the required linux-x64 runtime packs for the Chiseled Functions container." />
 
     <PropertyGroup>
@@ -83,8 +82,7 @@
 
     <ItemGroup>
       <_FunctionsContainerCoreFile Include="$(_FunctionsContainerCorePackPath)lib/$(_FunctionsContainerTargetFramework)/**/*;$(_FunctionsContainerCorePackPath)native/**/*" />
-      <_FunctionsContainerAspNetFile Include="$(_FunctionsContainerAspNetPackPath)lib/$(_FunctionsContainerTargetFramework)/**/*;$(_FunctionsContainerAspNetPackPath)native/**/*"
-                                     Condition="'$(_FunctionsAspNetRuntimeVersion)' != ''" />
+      <_FunctionsContainerAspNetFile Include="$(_FunctionsContainerAspNetPackPath)lib/$(_FunctionsContainerTargetFramework)/**/*;$(_FunctionsContainerAspNetPackPath)native/**/*" />
     </ItemGroup>
 
     <!-- Copy the app unchanged, then add the runtime beside the base image's dotnet muxer. -->

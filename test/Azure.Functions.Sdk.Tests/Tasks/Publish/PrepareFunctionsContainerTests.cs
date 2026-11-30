@@ -52,6 +52,24 @@ public sealed class PrepareFunctionsContainerTests : IDisposable
         task.AspNetRuntimeVersion.Should().Be("11.0.0");
     }
 
+    [Theory]
+    [InlineData("", "11.0.5")]
+    [InlineData("\"rollForward\": \"Disable\",", "11.0.0")]
+    [InlineData("\"applyPatches\": false,", "11.0.0")]
+    public void CoreOnlyRuntimeConfigurationIncludesMatchingAspNetRuntime(string policy, string expectedVersion)
+    {
+        PrepareFunctionsContainer task = CreateTask($$"""
+            { "runtimeOptions": { {{policy}}
+              "framework": { "name": "Microsoft.NETCore.App", "version": "11.0.0" }
+            } }
+            """);
+
+        task.Execute().Should().BeTrue();
+
+        task.CoreRuntimeVersion.Should().Be(expectedVersion);
+        task.AspNetRuntimeVersion.Should().Be(expectedVersion);
+    }
+
     [Fact]
     public void NewerRequestedVersionIsNotDowngradedToSdkPatch()
     {
@@ -62,7 +80,7 @@ public sealed class PrepareFunctionsContainerTests : IDisposable
         task.Execute().Should().BeTrue();
 
         task.CoreRuntimeVersion.Should().Be("11.0.7");
-        task.AspNetRuntimeVersion.Should().BeEmpty();
+        task.AspNetRuntimeVersion.Should().Be("11.0.7");
     }
 
     [Fact]
@@ -75,6 +93,20 @@ public sealed class PrepareFunctionsContainerTests : IDisposable
         task.Execute().Should().BeTrue();
 
         task.CoreRuntimeVersion.Should().Be("11.0.0");
+        task.AspNetRuntimeVersion.Should().Be("11.0.0");
+    }
+
+    [Fact]
+    public void CoreOnlyPreviewRuntimeUsesMatchingAspNetPreview()
+    {
+        PrepareFunctionsContainer task = CreateTask("""
+            { "runtimeOptions": { "framework": { "name": "Microsoft.NETCore.App", "version": "11.0.0-preview.1" } } }
+            """, latestVersion: "11.0.0-preview.2");
+
+        task.Execute().Should().BeTrue();
+
+        task.CoreRuntimeVersion.Should().Be("11.0.0-preview.2");
+        task.AspNetRuntimeVersion.Should().Be("11.0.0-preview.2");
     }
 
     [Fact]
@@ -110,6 +142,22 @@ public sealed class PrepareFunctionsContainerTests : IDisposable
     }
 
     [Fact]
+    public void KeepsPinnedAspNetRuntimeWhenCoreUsesNewerPatch()
+    {
+        PrepareFunctionsContainer task = CreateTask("""
+            { "runtimeOptions": { "frameworks": [
+              { "name": "Microsoft.NETCore.App", "version": "11.0.0" },
+              { "name": "Microsoft.AspNetCore.App", "version": "11.0.0", "rollForward": "Disable" }
+            ] } }
+            """);
+
+        task.Execute().Should().BeTrue();
+
+        task.CoreRuntimeVersion.Should().Be("11.0.5");
+        task.AspNetRuntimeVersion.Should().Be("11.0.0");
+    }
+
+    [Fact]
     public void IncompatiblePinnedFrameworksFail()
     {
         PrepareFunctionsContainer task = CreateTask("""
@@ -139,6 +187,24 @@ public sealed class PrepareFunctionsContainerTests : IDisposable
         _buildEngine.VerifyLog(LogLevel.Error, Strings.Container_UnsupportedFramework, "Custom.Framework", "11.0.0");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalid")]
+    [InlineData("12.0.0")]
+    public void CoreOnlyRuntimeConfigurationFailsWithoutCompatibleAspNetMetadata(string? aspNetVersion)
+    {
+        PrepareFunctionsContainer task = CreateTask("""
+            { "runtimeOptions": { "framework": { "name": "Microsoft.NETCore.App", "version": "11.0.0" } } }
+            """);
+        task.KnownFrameworkReferences = aspNetVersion is null
+            ? [KnownFramework("Microsoft.NETCore.App", "11.0.5")]
+            : [KnownFramework("Microsoft.NETCore.App", "11.0.5"), KnownFramework("Microsoft.AspNetCore.App", aspNetVersion)];
+
+        task.Execute().Should().BeFalse();
+
+        _buildEngine.VerifyLog(LogLevel.Error, Strings.Container_UnsupportedFramework, "Microsoft.AspNetCore.App", "11.0.5");
+    }
+
     [Fact]
     public void OverlappingPublishAndIntermediatePathsFail()
     {
@@ -158,11 +224,17 @@ public sealed class PrepareFunctionsContainerTests : IDisposable
             { "runtimeOptions": { "framework": { "name": "Microsoft.NETCore.App", "version": "12.0.0" } } }
             """);
         task.TargetFramework = "net12.0";
-        task.KnownFrameworkReferences = [.. task.KnownFrameworkReferences, KnownFramework("Microsoft.NETCore.App", "12.0.3", "net12.0")];
+        task.KnownFrameworkReferences =
+        [
+            .. task.KnownFrameworkReferences,
+            KnownFramework("Microsoft.NETCore.App", "12.0.3", "net12.0"),
+            KnownFramework("Microsoft.AspNetCore.App", "12.0.3", "net12.0"),
+        ];
 
         task.Execute().Should().BeTrue();
 
         task.CoreRuntimeVersion.Should().Be("12.0.3");
+        task.AspNetRuntimeVersion.Should().Be("12.0.3");
     }
 
     private PrepareFunctionsContainer CreateTask(string runtimeConfig, string latestVersion = "11.0.5")

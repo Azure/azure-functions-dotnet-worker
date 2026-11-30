@@ -5,7 +5,7 @@ using Azure.Messaging.ServiceBus;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 
-namespace MiddlewareBinding
+namespace CustomMiddleware
 {
     public class Function1
     {

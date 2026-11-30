@@ -6,7 +6,7 @@ using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Middleware;
 using Microsoft.Extensions.Logging;
 
-namespace MiddlewareBinding
+namespace CustomMiddleware
 {
     /// <summary>
     /// Reads the Service Bus trigger binding from inside the middleware pipeline,

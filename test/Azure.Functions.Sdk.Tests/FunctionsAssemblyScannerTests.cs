@@ -133,7 +133,7 @@ public class FunctionsAssemblyScannerTests
         IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
 
         WebJobsReference reference = references.Should().ContainSingle().Subject;
-        reference.Name.Should().Be("Baz");
+        reference.Name.Should().Be("BazWebJobsStartup");
         reference.TypeName.Should().StartWith("TestExtension.BazWebJobsStartup, TestExtension.DerivedStartup");
     }
 

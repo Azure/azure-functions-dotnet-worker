@@ -6,4 +6,4 @@
 
 ### Microsoft.Azure.Functions.Worker.Extensions.ServiceBus <version>
 
-- <entry>
+- Updated Azure.Identity dependency to 1.21.0 (#3542)

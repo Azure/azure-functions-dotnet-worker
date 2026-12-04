@@ -67,6 +67,36 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    Pin `blob/main/` links in the packed README to the release tag (#3375).
+    The README links to the analyzer rules index on `main`, which drifts over
+    time: a shipped SDK version could point at rules added after that version
+    was released (or vice versa). At pack time, rewrite `blob/main/` URLs in a
+    temp copy of the README to `blob/sdk-<version>/` (the release-tag
+    convention, e.g. `sdk-2.1.0`) and pack the rewritten copy instead. The
+    source README is never modified, so local `main` links stay browsable.
+    Note the hook: this must run BeforeTargets="_GetPackageFiles", which is
+    where Content items are collected into the package. A target hooked to
+    GenerateNuspec runs too late — the file list is already computed by then.
+  -->
+  <Target Name="PinReadmeLinksToReleaseTag" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_ReadmeReleaseTag>sdk-$(VersionPrefix)$(VersionSuffix)</_ReadmeReleaseTag>
+      <_ReadmePinnedPath>$(IntermediateOutputPath)README.md</_ReadmePinnedPath>
+      <_ReadmeContent>$([System.IO.File]::ReadAllText('README.md'))</_ReadmeContent>
+      <_ReadmeContent>$(_ReadmeContent.Replace('https://github.com/Azure/azure-functions-dotnet-worker/blob/main/', 'https://github.com/Azure/azure-functions-dotnet-worker/blob/$(_ReadmeReleaseTag)/'))</_ReadmeContent>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ReadmePinnedPath)" Lines="$(_ReadmeContent)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Content Remove="README.md" />
+      <Content Include="$(_ReadmePinnedPath)">
+        <Pack>true</Pack>
+        <PackagePath>/</PackagePath>
+      </Content>
+      <FileWrites Include="$(_ReadmePinnedPath)" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <ProjectReference Include="..\FunctionMetadataLoaderExtension\FunctionMetadataLoaderExtension.csproj">
       <PrivateAssets>all</PrivateAssets>

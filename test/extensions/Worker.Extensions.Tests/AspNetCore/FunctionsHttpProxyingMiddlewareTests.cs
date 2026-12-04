@@ -3,10 +3,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker.Context.Features;
 using Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore;
@@ -294,6 +297,182 @@ namespace Microsoft.Azure.Functions.Worker.Tests.AspNetCore
 
             mockDelegate.Verify(p => p.Invoke(test.FunctionContext), Times.Once());
             test.MockCoordinator.Verify(p => p.CompleteFunctionInvocation(It.IsAny<string>()), Times.Once());
+        }
+
+        [Fact]
+        public async Task MultipleOutput_ContentResult_ResponseNotStartedDuringInvocation()
+        {
+            // Regression test for #3269: when the queue output binding fails, the host can
+            // only surface HTTP 500 if the response has not started yet. A ContentResult
+            // used to write its body (and commit status 200) eagerly during result execution,
+            // while a NoContentResult did not, so the two returned different status codes.
+            var test = SetupTest("httpTrigger", GetMultiOutputTypeOutputBindings());
+            var mockDelegate = new Mock<FunctionExecutionDelegate>();
+
+            // In a multi-output HTTP trigger function, the HTTP response is stored in the output bindings.
+            var contentResult = new ContentResult { Content = "<hello>world</hello>", ContentType = "application/xml" };
+            var bindingFeatures = test.FunctionContext.Features.Get<IFunctionBindingsFeature>();
+            bindingFeatures.OutputBindingData.Add("result", contentResult);
+
+            test.HttpContext.RequestServices = CreateMvcServiceProvider();
+
+            var responseBody = new MemoryStream();
+            test.HttpContext.Response.Body = responseBody;
+            var responseFeature = new TestHttpResponseFeature();
+            test.HttpContext.Features.Set<IHttpResponseFeature>(responseFeature);
+
+            var funcMiddleware = new FunctionsHttpProxyingMiddleware(test.MockCoordinator.Object);
+            await funcMiddleware.Invoke(test.FunctionContext, mockDelegate.Object);
+
+            // Nothing has been written to the underlying response stream yet: the response
+            // is buffered until it starts, so a failing queue output binding can still
+            // surface as HTTP 500. Before the fix the content was written eagerly here.
+            Assert.Equal(0, responseBody.Length);
+            Assert.False(test.HttpContext.Response.HasStarted);
+            Assert.Equal(StatusCodes.Status200OK, test.HttpContext.Response.StatusCode);
+            Assert.Equal("application/xml", test.HttpContext.Response.ContentType);
+
+            // Simulate the server starting the response once the invocation has completed.
+            await responseFeature.FireOnStartingAsync();
+
+            Assert.Equal("<hello>world</hello>", Encoding.UTF8.GetString(responseBody.ToArray()));
+            test.MockCoordinator.Verify(p => p.CompleteFunctionInvocation(It.IsAny<string>()), Times.Once());
+        }
+
+        [Fact]
+        public async Task MultipleOutput_NoContentResult_ResponseNotStartedDuringInvocation()
+        {
+            // Control for #3269: a NoContentResult never started the response during execution,
+            // which is why the host could return HTTP 500 when the queue output binding failed.
+            // It must behave the same after the fix.
+            var test = SetupTest("httpTrigger", GetMultiOutputTypeOutputBindings());
+            var mockDelegate = new Mock<FunctionExecutionDelegate>();
+
+            var bindingFeatures = test.FunctionContext.Features.Get<IFunctionBindingsFeature>();
+            bindingFeatures.OutputBindingData.Add("result", new NoContentResult());
+
+            test.HttpContext.RequestServices = CreateMvcServiceProvider();
+
+            var responseBody = new MemoryStream();
+            test.HttpContext.Response.Body = responseBody;
+            var responseFeature = new TestHttpResponseFeature();
+            test.HttpContext.Features.Set<IHttpResponseFeature>(responseFeature);
+
+            var funcMiddleware = new FunctionsHttpProxyingMiddleware(test.MockCoordinator.Object);
+            await funcMiddleware.Invoke(test.FunctionContext, mockDelegate.Object);
+
+            Assert.Equal(0, responseBody.Length);
+            Assert.False(test.HttpContext.Response.HasStarted);
+            Assert.Equal(StatusCodes.Status204NoContent, test.HttpContext.Response.StatusCode);
+
+            await responseFeature.FireOnStartingAsync();
+
+            Assert.Equal(0, responseBody.Length);
+            test.MockCoordinator.Verify(p => p.CompleteFunctionInvocation(It.IsAny<string>()), Times.Once());
+        }
+
+        [Fact]
+        public async Task MultipleOutput_IResult_ResponseNotStartedDuringInvocation()
+        {
+            // Same as the ContentResult case, but for an IResult (Results.Content).
+            var test = SetupTest("httpTrigger", GetMultiOutputTypeOutputBindings());
+            var mockDelegate = new Mock<FunctionExecutionDelegate>();
+
+            var bindingFeatures = test.FunctionContext.Features.Get<IFunctionBindingsFeature>();
+            bindingFeatures.OutputBindingData.Add("result", Results.Content("<hello>world</hello>", "application/xml"));
+
+            test.HttpContext.RequestServices = CreateMvcServiceProvider();
+
+            var responseBody = new MemoryStream();
+            test.HttpContext.Response.Body = responseBody;
+            var responseFeature = new TestHttpResponseFeature();
+            test.HttpContext.Features.Set<IHttpResponseFeature>(responseFeature);
+
+            var funcMiddleware = new FunctionsHttpProxyingMiddleware(test.MockCoordinator.Object);
+            await funcMiddleware.Invoke(test.FunctionContext, mockDelegate.Object);
+
+            Assert.Equal(0, responseBody.Length);
+            Assert.False(test.HttpContext.Response.HasStarted);
+            Assert.Equal(StatusCodes.Status200OK, test.HttpContext.Response.StatusCode);
+            Assert.Equal("application/xml", test.HttpContext.Response.ContentType);
+
+            await responseFeature.FireOnStartingAsync();
+
+            Assert.Equal("<hello>world</hello>", Encoding.UTF8.GetString(responseBody.ToArray()));
+            test.MockCoordinator.Verify(p => p.CompleteFunctionInvocation(It.IsAny<string>()), Times.Once());
+        }
+
+        [Fact]
+        public async Task SimpleHttpTrigger_ContentResult_WritesEagerly()
+        {
+            // With HTTP-only output there are no other bindings left to fail after the function
+            // returns, so the response keeps the existing eager behavior (important for large
+            // or streaming responses, which must not be fully buffered).
+            var test = SetupTest("httpTrigger");
+            var mockDelegate = new Mock<FunctionExecutionDelegate>();
+
+            var contentResult = new ContentResult { Content = "<hello>world</hello>", ContentType = "application/xml" };
+            var bindingFeatures = test.FunctionContext.Features.Get<IFunctionBindingsFeature>();
+            bindingFeatures.InvocationResult = contentResult;
+
+            test.HttpContext.RequestServices = CreateMvcServiceProvider();
+
+            var responseBody = new MemoryStream();
+            test.HttpContext.Response.Body = responseBody;
+
+            var funcMiddleware = new FunctionsHttpProxyingMiddleware(test.MockCoordinator.Object);
+            await funcMiddleware.Invoke(test.FunctionContext, mockDelegate.Object);
+
+            Assert.Equal("<hello>world</hello>", Encoding.UTF8.GetString(responseBody.ToArray()));
+            Assert.Equal(StatusCodes.Status200OK, test.HttpContext.Response.StatusCode);
+            test.MockCoordinator.Verify(p => p.CompleteFunctionInvocation(It.IsAny<string>()), Times.Once());
+        }
+
+        private static IServiceProvider CreateMvcServiceProvider()
+        {
+            // The real ContentResult executor the worker's web app provides.
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddMvcCore();
+            return services.BuildServiceProvider();
+        }
+
+        /// <summary>
+        /// Minimal <see cref="IHttpResponseFeature"/> that, unlike the one in
+        /// <see cref="DefaultHttpContext"/> (whose OnStarting is a no-op), records OnStarting
+        /// callbacks so the test can fire them the way a real server (Kestrel) does just before
+        /// sending the response headers.
+        /// </summary>
+        private sealed class TestHttpResponseFeature : IHttpResponseFeature
+        {
+            private readonly List<(Func<object, Task> Callback, object State)> _onStartingCallbacks = new();
+
+            public int StatusCode { get; set; } = 200;
+
+            public string ReasonPhrase { get; set; }
+
+            public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+
+            public Stream Body { get; set; } = Stream.Null;
+
+            public bool HasStarted { get; private set; }
+
+            public void OnStarting(Func<object, Task> callback, object state) => _onStartingCallbacks.Add((callback, state));
+
+            public void OnCompleted(Func<object, Task> callback, object state)
+            {
+            }
+
+            public async Task FireOnStartingAsync()
+            {
+                HasStarted = true;
+
+                // Callbacks run in reverse order of registration, as in ASP.NET Core.
+                for (int i = _onStartingCallbacks.Count - 1; i >= 0; i--)
+                {
+                    await _onStartingCallbacks[i].Callback(_onStartingCallbacks[i].State);
+                }
+            }
         }
     }
 }

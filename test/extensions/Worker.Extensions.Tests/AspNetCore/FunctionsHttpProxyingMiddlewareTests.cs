@@ -340,6 +340,41 @@ namespace Microsoft.Azure.Functions.Worker.Tests.AspNetCore
         }
 
         [Fact]
+        public async Task MultipleOutput_ContentResult_ReplayDoesNotUseSynchronousIO()
+        {
+            // Kestrel disables synchronous I/O by default, so replaying the
+            // buffered response with a synchronous CopyTo throws
+            // InvalidOperationException on the live response stream. The
+            // replay must be asynchronous for the buffered body to be
+            // delivered at all.
+            var test = SetupTest("httpTrigger", GetMultiOutputTypeOutputBindings());
+            var mockDelegate = new Mock<FunctionExecutionDelegate>();
+
+            var contentResult = new ContentResult { Content = "<hello>world</hello>", ContentType = "application/xml" };
+            var bindingFeatures = test.FunctionContext.Features.Get<IFunctionBindingsFeature>();
+            bindingFeatures.OutputBindingData.Add("result", contentResult);
+
+            test.HttpContext.RequestServices = CreateMvcServiceProvider();
+
+            var responseBody = new SyncIoDisallowedStream();
+            test.HttpContext.Response.Body = responseBody;
+            var responseFeature = new TestHttpResponseFeature();
+            test.HttpContext.Features.Set<IHttpResponseFeature>(responseFeature);
+
+            var funcMiddleware = new FunctionsHttpProxyingMiddleware(test.MockCoordinator.Object);
+            await funcMiddleware.Invoke(test.FunctionContext, mockDelegate.Object);
+
+            Assert.Equal(0, responseBody.Length);
+            Assert.False(test.HttpContext.Response.HasStarted);
+
+            // Simulate the server starting the response once the invocation has completed.
+            await responseFeature.FireOnStartingAsync();
+
+            Assert.Equal("<hello>world</hello>", Encoding.UTF8.GetString(responseBody.ToArray()));
+            test.MockCoordinator.Verify(p => p.CompleteFunctionInvocation(It.IsAny<string>()), Times.Once());
+        }
+
+        [Fact]
         public async Task MultipleOutput_NoContentResult_ResponseNotStartedDuringInvocation()
         {
             // Control for #3269: a NoContentResult never started the response during execution,
@@ -473,6 +508,54 @@ namespace Microsoft.Azure.Functions.Worker.Tests.AspNetCore
                     await _onStartingCallbacks[i].Callback(_onStartingCallbacks[i].State);
                 }
             }
+        }
+
+        /// <summary>
+        /// A <see cref="Stream"/> that rejects synchronous writes, like a
+        /// Kestrel response stream with synchronous I/O disabled (the default).
+        /// Asynchronous writes still work, as they do on the live stream.
+        /// </summary>
+        private sealed class SyncIoDisallowedStream : Stream
+        {
+            private readonly MemoryStream _inner = new();
+
+            public override bool CanRead => true;
+
+            public override bool CanSeek => true;
+
+            public override bool CanWrite => true;
+
+            public override long Length => _inner.Length;
+
+            public override long Position
+            {
+                get => _inner.Position;
+                set => _inner.Position = value;
+            }
+
+            public byte[] ToArray() => _inner.ToArray();
+
+            public override void Flush()
+            {
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
+            public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+
+            public override void SetLength(long value) => _inner.SetLength(value);
+
+            public override void Write(byte[] buffer, int offset, int count)
+                => throw new InvalidOperationException("Synchronous operations are disallowed. Call WriteAsync or set AllowSynchronousIO to true.");
+
+            public override void WriteByte(byte value)
+                => throw new InvalidOperationException("Synchronous operations are disallowed. Call WriteAsync or set AllowSynchronousIO to true.");
+
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+                => _inner.WriteAsync(buffer, offset, count, cancellationToken);
+
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+                => _inner.WriteAsync(buffer, cancellationToken);
         }
     }
 }

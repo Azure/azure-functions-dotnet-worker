@@ -161,13 +161,16 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
             var buffer = new MemoryStream();
             httpContext.Response.Body = buffer;
 
-            httpContext.Response.OnStarting(() =>
+            // The replay must be asynchronous: Kestrel disables synchronous I/O
+            // by default, so a synchronous CopyTo here would throw
+            // InvalidOperationException when the buffer is replayed onto the
+            // live response stream.
+            httpContext.Response.OnStarting(async () =>
             {
                 httpContext.Response.Body = originalBody;
                 buffer.Position = 0;
-                buffer.CopyTo(originalBody);
+                await buffer.CopyToAsync(originalBody);
                 buffer.Dispose();
-                return Task.CompletedTask;
             });
         }
 

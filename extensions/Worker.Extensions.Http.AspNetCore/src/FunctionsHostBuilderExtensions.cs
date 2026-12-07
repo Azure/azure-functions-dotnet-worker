@@ -52,13 +52,20 @@ namespace Microsoft.Extensions.Hosting
         /// <returns>The same instance of the <see cref="IHostBuilder"/> for chaining.</returns>
         public static IHostBuilder ConfigureFunctionsWebApplication(this IHostBuilder builder, Action<HostBuilderContext, IFunctionsWorkerApplicationBuilder> configureWorker)
         {
+            // Configure the ASP.NET Core integration first: hosted services start in
+            // registration order, so Kestrel (GenericWebHostService) and the HTTP URI
+            // advertisement must be registered before the gRPC worker hosted service
+            // (registered by ConfigureFunctionsWorkerDefaults). That ordering is what
+            // guarantees the HttpUri capability is only ever advertised after the
+            // listener is accepting connections, covering initialization and
+            // environment reload; see HttpUriAdvertisementService.
+            builder.ConfigureAspNetCoreIntegration();
+
             builder.ConfigureFunctionsWorkerDefaults((hostBuilderContext, workerAppBuilder) =>
             {
                 workerAppBuilder.UseAspNetCoreIntegration();
                 configureWorker?.Invoke(hostBuilderContext, workerAppBuilder);
             });
-
-            builder.ConfigureAspNetCoreIntegration();
 
             return builder;
         }
@@ -75,32 +82,42 @@ namespace Microsoft.Extensions.Hosting
 
             builder.Properties[AspNetCoreIntegrationConfiguredKey] = true;
 
-            builder.ConfigureServices(services =>
-            {
-                services.AddSingleton<FunctionsEndpointDataSource>();
-                services.AddSingleton<ExtensionTrace>();
-                services.Configure<ForwardedHeadersOptions>(options =>
-                {
-                    // By default, the X-Forwarded-For, X-Forwarded-Host, and X-Forwarded-Proto headers
-                    // are sent by the host and will be processed by the worker.
-                    options.ForwardedHeaders = ForwardedHeaders.All;
-                });
-            });
-
+            // Configure the web host first so its hosted service (Kestrel) is
+            // registered before HttpUriAdvertisementService below. Hosted services
+            // start in registration order, so the advertisement runs after Kestrel
+            // has bound and is listening.
             builder.ConfigureWebHostDefaults(webBuilder =>
             {
-                webBuilder.UseUrls(HttpUriProvider.HttpUriString);
+                // Bind an ephemeral port on loopback and let Kestrel pick it at bind
+                // time. Pre-selecting a port (and releasing it before Kestrel bound)
+                // let another process take the port first; the actual bound endpoint
+                // is reported by HttpUriAdvertisementService once listening.
+                webBuilder.UseUrls("http://127.0.0.1:0");
                 webBuilder.Configure(b =>
                 {
                     b.UseForwardedHeaders();
                     b.UseRouting();
                     b.UseMiddleware<WorkerRequestServicesMiddleware>();
-                    // TODO: provide a way for customers to configure their middleware pipeline here                   
+                    // TODO: provide a way for customers to configure their middleware pipeline here
                     b.UseEndpoints(endpoints =>
                     {
                         var dataSource = endpoints.ServiceProvider.GetRequiredService<FunctionsEndpointDataSource>();
                         endpoints.DataSources.Add(dataSource);
                     });
+                });
+            });
+
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<FunctionsEndpointDataSource>();
+                services.AddSingleton<ExtensionTrace>();
+                services.AddSingleton<IHttpUriProvider, HttpUriProvider>();
+                services.AddHostedService<HttpUriAdvertisementService>();
+                services.Configure<ForwardedHeadersOptions>(options =>
+                {
+                    // By default, the X-Forwarded-For, X-Forwarded-Host, and X-Forwarded-Proto headers
+                    // are sent by the host and will be processed by the worker.
+                    options.ForwardedHeaders = ForwardedHeaders.All;
                 });
             });
 

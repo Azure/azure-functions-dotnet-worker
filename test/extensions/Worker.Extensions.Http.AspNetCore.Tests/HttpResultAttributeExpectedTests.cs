@@ -659,6 +659,148 @@ namespace AspNetIntegration
             await test.RunAsync();
         }
 
+        [Fact]
+        public async Task HttpResultAttribute_WhenUsingObject_NoDiagnostic()
+        {
+            // An object-typed [HttpResult] property can hold a supported
+            // response at runtime (for example, new OkObjectResult(...)),
+            // which TryHandleHttpResult handles via the actual value, so no
+            // diagnostic must be reported for the declared type.
+            string testCode = @"
+            using System;
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Azure.Functions.Worker;
+
+            namespace AspNetIntegration
+            {
+                public class MultipleOutputBindings
+                {
+                    [Function(""MultipleOutputBindings"")]
+                    public MyOutputType Run([HttpTrigger(AuthorizationLevel.Function, ""post"")] HttpRequest req)
+                    {
+                        throw new NotImplementedException();
+                    }
+                    public class MyOutputType
+                    {
+                        [HttpResult]
+                        public object HttpResponse { get; set; }
+
+                        [BlobOutput(""test-samples-output/{name}-output.txt"")]
+                        public string MessageText { get; set; }
+                    }
+                }
+            }";
+
+            var test = new AnalyzerTest
+            {
+                ReferenceAssemblies = LoadRequiredDependencyAssemblies(),
+                TestCode = testCode
+            };
+
+            await test.RunAsync();
+        }
+
+        [Fact]
+        public async Task HttpResultAttribute_WhenUsingNullableActionResultStruct_NoDiagnostic()
+        {
+            // A nullable struct implementing IActionResult is boxed as its
+            // underlying struct when the property is read, so the middleware
+            // handles the response at runtime and no diagnostic is reported.
+            string testCode = @"
+            using System;
+            using System.Threading.Tasks;
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Azure.Functions.Worker;
+
+            namespace AspNetIntegration
+            {
+                public class MultipleOutputBindings
+                {
+                    [Function(""MultipleOutputBindings"")]
+                    public MyOutputType Run([HttpTrigger(AuthorizationLevel.Function, ""post"")] HttpRequest req)
+                    {
+                        throw new NotImplementedException();
+                    }
+                    public class MyOutputType
+                    {
+                        [HttpResult]
+                        public MyActionResult? Result { get; set; }
+
+                        [BlobOutput(""test-samples-output/{name}-output.txt"")]
+                        public string MessageText { get; set; }
+                    }
+
+                    public struct MyActionResult : IActionResult
+                    {
+                        public Task ExecuteResultAsync(ActionContext context)
+                        {
+                            return Task.CompletedTask;
+                        }
+                    }
+                }
+            }";
+
+            var test = new AnalyzerTest
+            {
+                ReferenceAssemblies = LoadRequiredDependencyAssemblies(),
+                TestCode = testCode
+            };
+
+            await test.RunAsync();
+        }
+
+        [Fact]
+        public async Task HttpResultAttribute_WhenUsingNullablePlainDto_Expected()
+        {
+            // Unwrapping Nullable<T> must not let a genuinely unsupported
+            // type through: a nullable plain DTO is still diagnosed.
+            string testCode = @"
+            using System;
+            using Microsoft.AspNetCore.Http;
+            using Microsoft.AspNetCore.Mvc;
+            using Microsoft.Azure.Functions.Worker;
+
+            namespace AspNetIntegration
+            {
+                public class MultipleOutputBindings
+                {
+                    [Function(""MultipleOutputBindings"")]
+                    public MyOutputType Run([HttpTrigger(AuthorizationLevel.Function, ""post"")] HttpRequest req)
+                    {
+                        throw new NotImplementedException();
+                    }
+                    public class MyOutputType
+                    {
+                        [HttpResult]
+                        public OrderRequest? HttpResponse { get; set; }
+
+                        [BlobOutput(""test-samples-output/{name}-output.txt"")]
+                        public string MessageText { get; set; }
+                    }
+
+                    public struct OrderRequest
+                    {
+                        public string Name { get; set; }
+                    }
+                }
+            }";
+
+            var test = new AnalyzerTest
+            {
+                ReferenceAssemblies = LoadRequiredDependencyAssemblies(),
+                TestCode = testCode
+            };
+
+            test.ExpectedDiagnostics.Add(Verifier.Diagnostic(DiagnosticDescriptors.UnsupportedHttpResultPropertyType)
+                            .WithSeverity(DiagnosticSeverity.Error)
+                            .WithLocation(19, 46)
+                            .WithArguments("HttpResponse", "\"MultipleOutputBindings\"", "AspNetIntegration.MultipleOutputBindings.OrderRequest?"));
+
+            await test.RunAsync();
+        }
+
         private static ReferenceAssemblies LoadRequiredDependencyAssemblies()
         {
             var referenceAssemblies = ReferenceAssemblies.Net.Net60.WithRepoNuGetConfig().WithPackages(ImmutableArray.Create(

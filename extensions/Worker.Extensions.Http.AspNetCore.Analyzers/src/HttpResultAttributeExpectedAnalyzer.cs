@@ -138,6 +138,30 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
                 return true;
             }
 
+            // A nullable struct is boxed as its underlying value when the
+            // property is read, so Nullable<T> supports the response exactly
+            // when T does (see FunctionsHttpProxyingMiddleware.TryHandleHttpResult,
+            // which switches on the runtime value). Unwrap before checking the
+            // interfaces: Nullable<T> itself implements neither IActionResult
+            // nor IResult, so without this a populated nullable result struct
+            // would be incorrectly rejected.
+            if (type is INamedTypeSymbol nullableType
+                && nullableType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            {
+                type = nullableType.TypeArguments[0];
+            }
+
+            // object can hold any runtime value, including a supported
+            // IActionResult/IResult (for example, new OkObjectResult(...)):
+            // TryHandleHttpResult receives the actual property value, so such
+            // a response works at runtime. The declared type alone cannot
+            // prove the value is unsupported, so do not report it. A concrete
+            // unsupported type (plain DTO, string, ...) is still diagnosed.
+            if (type.SpecialType == SpecialType.System_Object)
+            {
+                return true;
+            }
+
             var httpResponseDataSymbol = semanticModel.Compilation.GetTypeByMetadataName(HttpResponseDataFullName);
             if (type.IsOrDerivedFrom(httpResponseDataSymbol))
             {

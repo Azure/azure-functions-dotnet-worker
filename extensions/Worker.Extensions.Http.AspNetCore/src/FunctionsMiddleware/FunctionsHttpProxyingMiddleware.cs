@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -52,6 +53,19 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
                 context.Features.Set<IFromBodyConversionFeature>(FromBodyConversionFeature.Instance);
 
                 await next(context);
+
+                // When the function has output bindings other than HTTP (for example a
+                // queue output), the host still has to apply those bindings after this
+                // invocation returns, and a failure there (e.g. an unresolvable queue
+                // connection string) must surface as HTTP 500. Executing a body-writing
+                // result (ContentResult, OkObjectResult, ...) against the live response
+                // starts the response immediately, committing its status code before the
+                // host has processed the other bindings, so the failure can no longer
+                // change the status. A body-less result (NoContentResult) does not start
+                // the response, so the host can still return 500 -- hence the status
+                // differs by result type (issue #3269). Buffer the response until it
+                // starts so both cases behave the same.
+                TryBufferHttpResponse(context, httpContext);
 
                 var responseHandled = await TryHandleHttpResult(context.GetInvocationResult().Value, context, httpContext, true)
                     || await TryHandleOutputBindingsHttpResult(context, httpContext);
@@ -106,6 +120,58 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
             return httpOutputBinding is null
                 ? Task.FromResult(false)
                 : TryHandleHttpResult(httpOutputBinding.Value, context, httpContext);
+        }
+
+        /// <summary>
+        /// Buffers the HTTP response body until the response starts, so that executing an
+        /// <see cref="IActionResult"/> or <see cref="IResult"/> does not commit the response
+        /// (and its status code) before the host has applied the function's other output
+        /// bindings. The buffered body is replayed onto the real response stream from a
+        /// <see cref="HttpResponse.OnStarting(Func{Task})"/> callback, which runs just before
+        /// the headers are sent -- i.e. once the invocation has completed and the ASP.NET
+        /// Core pipeline is finishing -- matching the behavior of a body-less result such
+        /// as <see cref="NoContentResult"/>, which never starts the response during execution.
+        /// </summary>
+        /// <remarks>
+        /// Buffering is only applied when the function has output bindings other than HTTP:
+        /// those are applied by the host after the invocation returns, and a failure there
+        /// must still be able to surface as HTTP 500. With HTTP-only output there is nothing
+        /// left to fail after the function returns, so the existing eager behavior is kept
+        /// (important for large or streaming responses, which must not be fully buffered).
+        /// If the response has already started (e.g. the function wrote to it directly via
+        /// <see cref="AspNetCoreHttpResponseData"/>), buffering is not possible and the
+        /// behavior is unchanged.
+        /// </remarks>
+        private static void TryBufferHttpResponse(FunctionContext context, HttpContext httpContext)
+        {
+            if (httpContext.Response.HasStarted)
+            {
+                return;
+            }
+
+            bool hasNonHttpOutputBinding = context.GetOutputBindings<object>()
+                .Any(b => !string.Equals(b.BindingType, HttpBindingType, StringComparison.OrdinalIgnoreCase));
+
+            if (!hasNonHttpOutputBinding)
+            {
+                return;
+            }
+
+            Stream originalBody = httpContext.Response.Body;
+            var buffer = new MemoryStream();
+            httpContext.Response.Body = buffer;
+
+            // The replay must be asynchronous: Kestrel disables synchronous I/O
+            // by default, so a synchronous CopyTo here would throw
+            // InvalidOperationException when the buffer is replayed onto the
+            // live response stream.
+            httpContext.Response.OnStarting(async () =>
+            {
+                httpContext.Response.Body = originalBody;
+                buffer.Position = 0;
+                await buffer.CopyToAsync(originalBody);
+                buffer.Dispose();
+            });
         }
 
         private static void ClearHttpOutputBinding(FunctionContext context) 

@@ -8,12 +8,15 @@ using System.Net.Sockets;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Core.FunctionMetadata;
 using Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore;
+using Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace Worker.Extensions.Http.AspNetCore.Tests
@@ -192,6 +195,37 @@ namespace Worker.Extensions.Http.AspNetCore.Tests
         }
 
         [Fact]
+        public async Task HttpUriAdvertisementService_HttpsOnlyListener_FailsHostStartupExplicitly()
+        {
+            // A server that is listening but exposes no HTTP address
+            // (HTTPS-only) is a deterministic discovery failure: no retry can
+            // fix it, and nothing in production awaits the provider, so
+            // StartAsync must fail host startup explicitly instead of letting
+            // the worker start without HttpUri.
+            var provider = new HttpUriProvider();
+            var services = new ServiceCollection();
+            services.AddOptions();
+            services.Configure<WorkerOptions>(_ => { });
+            services.AddSingleton<IServer>(new StubHttpsOnlyServer());
+            IServiceProvider serviceProvider = services.BuildServiceProvider();
+
+            using IHost dummyHost = new HostBuilder().Build();
+            IHostApplicationLifetime lifetime = dummyHost.Services.GetRequiredService<IHostApplicationLifetime>();
+            var service = new HttpUriAdvertisementService(
+                serviceProvider, provider, lifetime, new ExtensionTrace(NullLoggerFactory.Instance));
+
+            InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.StartAsync(CancellationToken.None));
+            Assert.Contains("https://127.0.0.1:8443", exception.Message, StringComparison.Ordinal);
+
+            // The provider is faulted with the same failure.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            InvalidOperationException providerException = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => provider.GetHttpUriAsync(timeout.Token));
+            Assert.Same(exception, providerException);
+        }
+
+        [Fact]
         public async Task HttpUri_BindFailure_FailsHostStartupExplicitly()
         {
             // Arrange: occupy a loopback port, then point Kestrel at it.
@@ -229,6 +263,36 @@ namespace Worker.Extensions.Http.AspNetCore.Tests
         {
             public Task<ImmutableArray<IFunctionMetadata>> GetFunctionMetadataAsync(string directory)
                 => Task.FromResult(ImmutableArray<IFunctionMetadata>.Empty);
+        }
+
+        /// <summary>
+        /// A server that is listening, but only on an HTTPS address, so no HTTP
+        /// endpoint can be advertised.
+        /// </summary>
+        private sealed class StubHttpsOnlyServer : IServer
+        {
+            public StubHttpsOnlyServer()
+            {
+                Features.Set<IServerAddressesFeature>(new StubServerAddressesFeature());
+            }
+
+            public IFeatureCollection Features { get; } = new FeatureCollection();
+
+            public void Dispose()
+            {
+            }
+
+            public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken) where TContext : notnull
+                => Task.CompletedTask;
+
+            public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        }
+
+        private sealed class StubServerAddressesFeature : IServerAddressesFeature
+        {
+            public ICollection<string> Addresses { get; } = new List<string> { "https://127.0.0.1:8443" };
+
+            public bool PreferHostingUrls { get; set; }
         }
     }
 }

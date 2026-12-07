@@ -3,6 +3,7 @@
 
 using System;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -33,6 +34,11 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
         private readonly ExtensionTrace _logger;
         private int _advertised;
 
+        // A deterministic endpoint-discovery failure (see TryAdvertise). It is
+        // rethrown from StartAsync so host startup fails explicitly; nothing
+        // awaits the provider, so faulting it alone would fail silently.
+        private Exception? _advertisementFailure;
+
         public HttpUriAdvertisementService(
             IServiceProvider services,
             IHttpUriProvider httpUriProvider,
@@ -54,11 +60,21 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
                 // by which time every hosted service — including Kestrel — has started.
                 _lifetime.ApplicationStarted.Register(static state => { ((HttpUriAdvertisementService)state!).TryAdvertise(); }, this);
                 _logger.HttpUriAdvertisementDeferred();
+                return Task.CompletedTask;
             }
 
-            // Never block host startup on advertisement: a failure to determine the
-            // endpoint is reported through the provider and the logs, and a Kestrel
-            // bind failure itself already fails host startup explicitly.
+            // A deterministic endpoint-discovery failure (for example, Kestrel
+            // listening with only HTTPS addresses) cannot be fixed by retrying,
+            // and nothing in production awaits the provider, so faulting it
+            // alone would let startup succeed without HttpUri and fail silently
+            // later. Fail host startup explicitly instead, preserving the
+            // original stack trace. A Kestrel bind failure itself already fails
+            // host startup before this point.
+            if (_advertisementFailure is not null)
+            {
+                ExceptionDispatchInfo.Capture(_advertisementFailure).Throw();
+            }
+
             return Task.CompletedTask;
         }
 
@@ -96,9 +112,12 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
             catch (Exception ex)
             {
                 // Surface listener failures explicitly instead of letting the host
-                // proxy against an endpoint that never becomes ready.
+                // proxy against an endpoint that never becomes ready. The failure
+                // is recorded so StartAsync can fail host startup with it; see
+                // StartAsync.
                 _logger.HttpUriAdvertisementFailed(ex);
                 _httpUriProvider.TrySetException(ex);
+                _advertisementFailure = ex;
                 return true;
             }
         }

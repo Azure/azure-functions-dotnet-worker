@@ -13,6 +13,9 @@ public record NugetPackage(string Name, string Version)
     public static readonly NugetPackage Worker = new(
         Name: "Microsoft.Azure.Functions.Worker", Version: "2.52.0");
 
+    public static readonly NugetPackage Http = new(
+        Name: "Microsoft.Azure.Functions.Worker.Extensions.Http", Version: "3.3.0");
+
     public static readonly WorkerPackage ServiceBus = new(
         Name: "Microsoft.Azure.Functions.Worker.Extensions.ServiceBus",
         Version: "5.23.0",

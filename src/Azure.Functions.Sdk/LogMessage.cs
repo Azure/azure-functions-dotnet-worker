@@ -84,6 +84,12 @@ internal readonly struct LogMessage
         = new(nameof(Strings.AZFW0111_Warning_WorkerPackageNotReferenced));
 
     /// <summary>
+    /// Log message for when function metadata cannot be generated from the compiled assembly.
+    /// </summary>
+    public static readonly LogMessage Error_FunctionMetadataGenerationFailed
+        = new(nameof(Strings.AZFW0112_Error_FunctionMetadataGenerationFailed));
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="LogMessage"/> struct.
     /// Parses the <see cref="Level"/> and <see cref="Code"/> properties from the given <paramref name="id"/>.
     /// LogMessages must:
@@ -174,6 +180,7 @@ internal readonly struct LogMessage
             nameof(Warning_GeneratedProjectShouldNotBeBuilt) => Warning_GeneratedProjectShouldNotBeBuilt,
             nameof(Warning_FunctionsEnableWorkerIndexingDeprecated) => Warning_FunctionsEnableWorkerIndexingDeprecated,
             nameof(Warning_WorkerPackageNotReferenced) => Warning_WorkerPackageNotReferenced,
+            nameof(Error_FunctionMetadataGenerationFailed) => Error_FunctionMetadataGenerationFailed,
             _ => throw new ArgumentException($"Log message with id '{id}' not found.", nameof(id)),
         };
     }

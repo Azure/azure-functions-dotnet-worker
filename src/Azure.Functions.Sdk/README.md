@@ -73,6 +73,26 @@ base image are unchanged.
 When publishing a standalone container, the SDK removes `worker.config.json` before the container
 image is created. Regular `dotnet publish` output is unchanged and retains the file.
 
+## F# Support
+
+F# does not support the source generators used to produce function metadata for C# projects. For F#
+projects (`.fsproj`), the SDK instead inspects the compiled assembly after compilation and writes a
+`functions.metadata` file, which is included in build and publish output. This is enabled
+automatically when `$(Language)` is `F#`; no additional configuration is required.
+
+This behavior can also be explicitly enabled (or disabled) for any project with the
+`FunctionsGenerateMetadataFile` property. When enabled, the metadata source generator and its
+automatic registration are disabled so the worker reads `functions.metadata` instead:
+
+```xml
+<PropertyGroup>
+  <FunctionsGenerateMetadataFile>true</FunctionsGenerateMetadataFile>
+</PropertyGroup>
+```
+
+If a function is invalid (for example, multiple output bindings declared on a method), the build
+fails with [AZFW0112](https://github.com/Azure/azure-functions-dotnet-worker/blob/main/docs/sdk-rules/AZFW0112.md).
+
 ## Migrating from Microsoft.Azure.Functions.Worker.Sdk
 
 Migration only requires changes to your project file (`.csproj`). **No C# code changes are needed.** (assuming you are on the latest `Microsoft.Azure.Functions.Worker`).

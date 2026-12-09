@@ -1,0 +1,77 @@
+<!--
+***********************************************************************************************
+Azure.Functions.Sdk.Metadata.targets
+
+WARNING:  DO NOT MODIFY this file unless you are knowledgeable about MSBuild and have
+          created a backup copy.  Incorrect changes to this file will make it
+          impossible to load or build your projects from the command-line or the IDE.
+
+***********************************************************************************************
+-->
+
+<!--
+  Generates 'functions.metadata' by inspecting the compiled assembly. This is used for languages which do not support
+  the function metadata source generator (F#). It can also be explicitly enabled for other languages by setting
+  'FunctionsGenerateMetadataFile' to 'true'.
+-->
+<Project>
+
+  <UsingTask TaskName="$(AzureFunctionsTaskNamespace).GenerateFunctionMetadata" AssemblyFile="$(AzureFunctionsSdkTasksAssembly)" />
+
+  <PropertyGroup>
+    <FunctionsGenerateMetadataFile Condition="'$(FunctionsGenerateMetadataFile)' == '' AND '$(Language)' == 'F#'">true</FunctionsGenerateMetadataFile>
+    <FunctionsGenerateMetadataFile Condition="'$(FunctionsGenerateMetadataFile)' == ''">false</FunctionsGenerateMetadataFile>
+    <_FunctionsMetadataFileName>functions.metadata</_FunctionsMetadataFileName>
+    <_FunctionsMetadataOutputPath>$(IntermediateOutputPath)$(_FunctionsMetadataFileName)</_FunctionsMetadataOutputPath>
+  </PropertyGroup>
+
+  <!-- The metadata file replaces the source generated metadata provider. -->
+  <PropertyGroup Condition="'$(FunctionsGenerateMetadataFile)' == 'true'">
+    <FunctionsEnableMetadataSourceGen>false</FunctionsEnableMetadataSourceGen>
+    <FunctionsAutoRegisterGeneratedMetadataProvider>false</FunctionsAutoRegisterGeneratedMetadataProvider>
+  </PropertyGroup>
+
+  <Target Name="_GenerateFunctionMetadata"
+    AfterTargets="CoreCompile"
+    Inputs="@(IntermediateAssembly);@(ReferencePath)"
+    Outputs="$(_FunctionsMetadataOutputPath)"
+    Condition="'$(FunctionsGenerateMetadataFile)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <GenerateFunctionMetadata
+      AssemblyPath="@(IntermediateAssembly->'%(FullPath)')"
+      ReferencePaths="@(ReferencePath)"
+      OutputPath="$(_FunctionsMetadataOutputPath)" />
+    <ItemGroup>
+      <FileWrites Include="$(_FunctionsMetadataOutputPath)" />
+      <EmbedInBinlog Include="$(_FunctionsMetadataOutputPath)" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Copies the generated functions.metadata to the output directory using a manual Copy step
+    instead of ContentWithTargetPath, to prevent P2P references from collecting this file.
+  -->
+  <Target Name="_CopyFunctionMetadataToOutput"
+    AfterTargets="CopyFilesToOutputDirectory"
+    DependsOnTargets="_GenerateFunctionMetadata"
+    Inputs="$(_FunctionsMetadataOutputPath)"
+    Outputs="$(TargetDir)$(_FunctionsMetadataFileName)"
+    Condition="'$(FunctionsGenerateMetadataFile)' == 'true' AND '$(NoBuild)' != 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <Copy SourceFiles="$(_FunctionsMetadataOutputPath)" DestinationFiles="$(TargetDir)$(_FunctionsMetadataFileName)" SkipUnchangedFiles="true">
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+
+  <Target Name="_AddFunctionMetadataToPublish"
+    BeforeTargets="ComputeFilesToPublish"
+    Condition="'$(FunctionsGenerateMetadataFile)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(_FunctionsMetadataOutputPath)" RelativePath="$(_FunctionsMetadataFileName)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Cleans intermediate functions.metadata that CoreClean does not track. -->
+  <Target Name="_CleanFunctionMetadata" AfterTargets="CoreClean">
+    <Delete Files="$(_FunctionsMetadataOutputPath)" TreatErrorsAsWarnings="true" />
+  </Target>
+
+</Project>

@@ -15,4 +15,4 @@
 
 ### Microsoft.Azure.Functions.Worker.Sdk.Analyzers 1.3.0
 
-- Added analyzer AZFW0019 that warns when a binding attribute's `Connection` property is set to a connection string instead of a setting name (#3074)
+- Added analyzer AZFW0019 that warns when a binding attribute's `Connection`, `LeaseConnection` or `ConnectionStringSetting` property is set to a connection string instead of a setting name (#3074)

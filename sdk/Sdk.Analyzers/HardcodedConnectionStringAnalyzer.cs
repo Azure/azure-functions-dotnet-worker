@@ -10,13 +10,14 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
 {
     /// <summary>
-    /// Reports binding attributes whose 'Connection' property holds a raw connection string
+    /// Reports binding attributes whose connection property holds a raw connection string
     /// instead of the name of an app setting or environment variable.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public class HardcodedConnectionStringAnalyzer : DiagnosticAnalyzer
     {
-        private const string ConnectionPropertyName = "Connection";
+        // Binding properties that take the name of a setting holding a connection.
+        private static readonly ImmutableHashSet<string> ConnectionPropertyNames = ImmutableHashSet.Create("Connection", "LeaseConnection", "ConnectionStringSetting");
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(DiagnosticDescriptors.HardcodedConnectionString);
 
@@ -67,7 +68,7 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
 
                 foreach (KeyValuePair<string, TypedConstant> namedArgument in attribute.NamedArguments)
                 {
-                    if (namedArgument.Key != ConnectionPropertyName
+                    if (!ConnectionPropertyNames.Contains(namedArgument.Key)
                         || namedArgument.Value.Value is not string connection
                         || !IsConnectionString(connection))
                     {
@@ -75,7 +76,7 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
                     }
 
                     context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.HardcodedConnectionString,
-                        GetConnectionArgumentLocation(attribute, context.CancellationToken), attribute.AttributeClass.Name));
+                        GetArgumentLocation(attribute, namedArgument.Key, context.CancellationToken), namedArgument.Key, attribute.AttributeClass.Name));
                 }
             }
         }
@@ -86,7 +87,7 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
         /// </summary>
         internal static bool IsConnectionString(string value) => value.IndexOf('=') >= 0;
 
-        private static Location GetConnectionArgumentLocation(AttributeData attribute, System.Threading.CancellationToken cancellationToken)
+        private static Location GetArgumentLocation(AttributeData attribute, string propertyName, System.Threading.CancellationToken cancellationToken)
         {
             var syntaxReference = attribute.ApplicationSyntaxReference;
             if (syntaxReference is null)
@@ -98,7 +99,7 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
             {
                 foreach (var argument in attributeSyntax.ArgumentList.Arguments)
                 {
-                    if (argument.NameEquals?.Name.Identifier.ValueText == ConnectionPropertyName)
+                    if (argument.NameEquals?.Name.Identifier.ValueText == propertyName)
                     {
                         return argument.GetLocation();
                     }

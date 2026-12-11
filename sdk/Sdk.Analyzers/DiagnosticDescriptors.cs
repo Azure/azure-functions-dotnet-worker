@@ -34,7 +34,7 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
                 category: Constants.DiagnosticsCategories.Usage, severity: DiagnosticSeverity.Error);
 
         public static DiagnosticDescriptor HardcodedConnectionString { get; }
-            = Create(id: "AZFW0019", title: "Avoid connection strings in binding attributes", messageFormat: "The 'Connection' property of '{0}' looks like a connection string. Set it to the name of an app setting or environment variable instead.",
+            = Create(id: "AZFW0019", title: "Avoid connection strings in binding attributes", messageFormat: "The '{0}' property of '{1}' looks like a connection string. Set it to the name of an app setting or environment variable instead.",
                 category: Constants.DiagnosticsCategories.Usage, severity: DiagnosticSeverity.Warning);
     }
 }

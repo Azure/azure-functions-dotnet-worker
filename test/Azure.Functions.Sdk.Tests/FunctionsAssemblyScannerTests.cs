@@ -1,12 +1,22 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
-using Mono.Cecil;
+using Microsoft.Build.Framework;
+using static Azure.Functions.Sdk.Tests.AssemblyScannerTestFixtures;
 
 namespace Azure.Functions.Sdk.Tests;
 
 public class FunctionsAssemblyScannerTests
 {
+    // Sample extension assemblies are built in place by the projects under
+    // test/Resources/AssemblyScanner (referenced with ReferenceOutputAssembly=false) and scanned
+    // directly from their own build output directories, located by relative-path convention.
+    // Each extension references the real WebJobs / Worker.Extensions.Abstractions packages that
+    // define the marker attributes, but those package assemblies do NOT sit in the sample's output
+    // directory, so scanning succeeds only because the scanner matches attributes by metadata name
+    // without resolving the defining assembly - mirroring how Microsoft.Azure.WebJobs.Host is
+    // excluded from the extension payload in production.
+
     public static TheoryData<string> ShouldScanPackageFalseData =>
         new()
         {
@@ -37,6 +47,9 @@ public class FunctionsAssemblyScannerTests
             "Some.Custom.Package",
         };
 
+    public static TheoryData<string?> NullOrEmptyAssemblyPath =>
+        new() { null, string.Empty };
+
     [Theory]
     [MemberData(nameof(ShouldScanPackageFalseData))]
     public void ShouldScanPackage_ReturnsFalse(string assembly)
@@ -54,150 +67,99 @@ public class FunctionsAssemblyScannerTests
     }
 
     [Fact]
-    public void GetWebJobsReferences_FunctionsStartupAttributeWithoutAttributeAssembly_IsDiscovered()
+    public void GetWebJobsReferences_DetectsStartup_WithoutResolvingAttributeAssembly()
     {
-        using TempDirectory directory = new();
-        string assemblyPath = Path.Combine(directory.Path, "FunctionsStartupConsumer.dll");
-        CreateStartupConsumerAssembly(assemblyPath);
-        FunctionsAssemblyScanner scanner = new();
+        string assemblyPath = ExtensionPath("TestExtension.Startup");
 
-        WebJobsReference reference = scanner.GetWebJobsReferences(assemblyPath).Single();
+        IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
 
-        reference.Name.Should().Be("ExternalFunctionsStartup");
-        reference.TypeName.Should().StartWith("Azure.Functions.Sdk.Tests.ExternalFunctionsStartup, FunctionsStartupConsumer");
-        reference.HintPath.Should().Be("./.azurefunctions/FunctionsStartupConsumer.dll");
+        WebJobsReference reference = references.Should().ContainSingle().Subject;
+        reference.Name.Should().Be("Foo");
+        reference.TypeName.Should().StartWith("TestExtension.FooWebJobsStartup, TestExtension.Startup");
+        reference.HintPath.Should().Be($"./{Constants.ExtensionsOutputFolder}/TestExtension.Startup.dll");
     }
 
     [Fact]
-    public void GetWebJobsReferences_WebJobsStartupAttribute_UsesProvidedName()
+    public void GetWebJobsReferences_UsesExplicitName_WhenProvided()
     {
-        using TempDirectory directory = new();
-        string assemblyPath = Path.Combine(directory.Path, "WebJobsStartupConsumer.dll");
-        CreateStartupConsumerAssembly(assemblyPath, "CustomExtension");
-        FunctionsAssemblyScanner scanner = new();
+        string assemblyPath = ExtensionPath("TestExtension.NamedStartup");
 
-        WebJobsReference reference = scanner.GetWebJobsReferences(assemblyPath).Single();
+        IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
 
-        reference.Name.Should().Be("CustomExtension");
-        reference.TypeName.Should().StartWith("Azure.Functions.Sdk.Tests.ExternalFunctionsStartup, WebJobsStartupConsumer");
-        reference.HintPath.Should().Be("./.azurefunctions/WebJobsStartupConsumer.dll");
+        references.Should().ContainSingle().Which.Name.Should().Be("MyExplicitName");
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_ReturnsAll_WhenMultipleStartups()
+    {
+        string assemblyPath = ExtensionPath("TestExtension.MultipleStartups");
+
+        IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
+
+        references.Select(r => r.Name).Should().BeEquivalentTo("First", "Second");
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_DetectsDerivedAttribute_ViaBaseTypeWalk()
+    {
+        string assemblyPath = ExtensionPath("TestExtension.DerivedStartup");
+
+        IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
+
+        WebJobsReference reference = references.Should().ContainSingle().Subject;
+        reference.Name.Should().Be("BazWebJobsStartup");
+        reference.TypeName.Should().StartWith("TestExtension.BazWebJobsStartup, TestExtension.DerivedStartup");
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_ReturnsEmpty_WhenNoStartupAttribute()
+    {
+        string assemblyPath = ExtensionPath("TestExtension.Plain");
+
+        FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath).Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void GetWebJobsReferences_ReleasesAssemblyAndResolvedDependencies(bool invalidAttribute)
+    [MemberData(nameof(NullOrEmptyAssemblyPath))]
+    public void GetWebJobsReferences_Throws_WhenAssemblyPathIsNullOrEmpty(string? assemblyPath)
     {
-        using TempDirectory directory = new();
-        string assemblyPath = Path.Combine(directory.Path, "Consumer.dll");
-        string dependencyPath = Path.Combine(directory.Path, "CustomAttributes.dll");
-        CreateDerivedStartupConsumerAssembly(assemblyPath, dependencyPath, invalidAttribute);
-        FunctionsAssemblyScanner scanner = new([directory.Path]);
-
-        if (invalidAttribute)
-        {
-            Action scan = () => scanner.GetWebJobsReferences(assemblyPath).ToArray();
-            scan.Should().Throw<InvalidOperationException>();
-        }
-        else
-        {
-            IEnumerable<WebJobsReference> references = scanner.GetWebJobsReferences(assemblyPath);
-            using (File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            using (File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            {
-                references.Single().Name.Should().Be("ExternalFunctionsStartup");
-            }
-        }
-
-        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Action act = () => FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath!);
+        act.Should().Throw<ArgumentException>();
     }
 
-    private static void CreateDerivedStartupConsumerAssembly(
-        string assemblyPath, string dependencyPath, bool invalidAttribute)
+    [Fact]
+    public void TryGetExtensionReference_ReturnsTrue_WithoutResolvingAttributeAssembly()
     {
-        using AssemblyDefinition dependency = AssemblyDefinition.CreateAssembly(
-            new AssemblyNameDefinition("CustomAttributes", new Version(1, 0)),
-            "CustomAttributes",
-            ModuleKind.Dll);
-        ModuleDefinition dependencyModule = dependency.MainModule;
-        AssemblyNameReference functionsExtensions = new("Microsoft.Azure.Functions.Extensions", new Version(1, 0));
-        dependencyModule.AssemblyReferences.Add(functionsExtensions);
-        TypeReference baseAttribute = new(
-            "Microsoft.Azure.Functions.Extensions.DependencyInjection", "FunctionsStartupAttribute",
-            dependencyModule, functionsExtensions);
-        TypeDefinition derivedAttribute = new(
-            "Custom", "DerivedStartupAttribute",
-            Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Class, baseAttribute);
-        dependencyModule.Types.Add(derivedAttribute);
-        dependency.Write(dependencyPath);
+        string assemblyPath = ExtensionPath("TestExtension.Information");
 
-        using AssemblyDefinition assembly = AssemblyDefinition.CreateAssembly(
-            new AssemblyNameDefinition("Consumer", new Version(1, 0)), "Consumer", ModuleKind.Dll);
-        ModuleDefinition module = assembly.MainModule;
-        TypeDefinition startupType = new(
-            "Azure.Functions.Sdk.Tests", "ExternalFunctionsStartup",
-            Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Class, module.TypeSystem.Object);
-        module.Types.Add(startupType);
-        MethodReference constructor = new(".ctor", module.TypeSystem.Void, module.ImportReference(derivedAttribute))
-        {
-            HasThis = true,
-        };
-        CustomAttribute attribute = new(constructor);
-        if (!invalidAttribute)
-        {
-            TypeReference systemType = module.ImportReference(typeof(Type));
-            constructor.Parameters.Add(new ParameterDefinition(systemType));
-            attribute.ConstructorArguments.Add(new CustomAttributeArgument(systemType, startupType));
-        }
+        bool result = FunctionsAssemblyScanner.TryGetExtensionReference(
+            assemblyPath, "Some.Package.Id", out ITaskItem? extensionReference);
 
-        assembly.CustomAttributes.Add(attribute);
-        assembly.Write(assemblyPath);
+        result.Should().BeTrue();
+        ITaskItem reference = extensionReference!;
+        reference.ItemSpec.Should().Be("MyExtension");
+        reference.Version.Should().Be("1.2.3");
+        reference.SourcePackageId.Should().Be("Some.Package.Id");
+        reference.IsImplicitlyDefined.Should().BeTrue();
     }
 
-    private static void CreateStartupConsumerAssembly(string assemblyPath, string? extensionName = null)
+    [Fact]
+    public void TryGetExtensionReference_ReturnsFalse_WhenNoAttribute()
     {
-        using AssemblyDefinition assembly = AssemblyDefinition.CreateAssembly(
-            new AssemblyNameDefinition(Path.GetFileNameWithoutExtension(assemblyPath), new Version(1, 0)),
-            Path.GetFileNameWithoutExtension(assemblyPath),
-            ModuleKind.Dll);
-        ModuleDefinition module = assembly.MainModule;
-        TypeDefinition startupType = new(
-            "Azure.Functions.Sdk.Tests",
-            "ExternalFunctionsStartup",
-            Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Class,
-            module.TypeSystem.Object);
-        module.Types.Add(startupType);
+        string assemblyPath = ExtensionPath("TestExtension.Plain");
 
-        bool isFunctionsStartup = extensionName is null;
-        AssemblyNameReference attributeAssembly = new(
-            isFunctionsStartup ? "Microsoft.Azure.Functions.Extensions" : "Microsoft.Azure.WebJobs.Host",
-            new Version(1, 0));
-        module.AssemblyReferences.Add(attributeAssembly);
-        TypeReference attributeType = new(
-            isFunctionsStartup
-                ? "Microsoft.Azure.Functions.Extensions.DependencyInjection"
-                : "Microsoft.Azure.WebJobs.Hosting",
-            isFunctionsStartup ? "FunctionsStartupAttribute" : "WebJobsStartupAttribute",
-            module,
-            attributeAssembly);
-        MethodReference constructor = new(".ctor", module.TypeSystem.Void, attributeType)
-        {
-            HasThis = true,
-        };
-        TypeReference systemType = module.ImportReference(typeof(Type));
-        constructor.Parameters.Add(new ParameterDefinition(systemType));
-        CustomAttribute attribute = new(constructor);
-        attribute.ConstructorArguments.Add(new CustomAttributeArgument(systemType, startupType));
-        if (extensionName is not null)
-        {
-            constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
-            attribute.ConstructorArguments.Add(
-                new CustomAttributeArgument(module.TypeSystem.String, extensionName));
-        }
+        bool result = FunctionsAssemblyScanner.TryGetExtensionReference(
+            assemblyPath, "Some.Package.Id", out ITaskItem? extensionReference);
 
-        assembly.CustomAttributes.Add(attribute);
+        result.Should().BeFalse();
+        ((object?)extensionReference).Should().BeNull();
+    }
 
-        assembly.Write(assemblyPath);
+    [Theory]
+    [MemberData(nameof(NullOrEmptyAssemblyPath))]
+    public void TryGetExtensionReference_Throws_WhenAssemblyPathIsNullOrEmpty(string? assemblyPath)
+    {
+        Action act = () => FunctionsAssemblyScanner.TryGetExtensionReference(assemblyPath!, "pkg", out _);
+        act.Should().Throw<ArgumentException>();
     }
 }

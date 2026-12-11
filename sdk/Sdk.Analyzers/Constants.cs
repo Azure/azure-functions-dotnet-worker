@@ -16,6 +16,9 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
             public const string ConverterFallbackBehaviorAttribute = "Microsoft.Azure.Functions.Worker.Converters.ConverterFallbackBehaviorAttribute";
             public const string SupportedTargetTypeAttribute = "Microsoft.Azure.Functions.Worker.Converters.SupportedTargetTypeAttribute";
 
+            public const string ServiceBusTriggerAttribute = "Microsoft.Azure.Functions.Worker.ServiceBusTriggerAttribute";
+            public const string ServiceBusSessionMessageActions = "Microsoft.Azure.Functions.Worker.ServiceBusSessionMessageActions";
+
             // System types
             internal const string TaskType = "System.Threading.Tasks.Task";
         }

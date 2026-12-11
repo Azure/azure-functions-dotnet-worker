@@ -32,5 +32,9 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
         public static DiagnosticDescriptor IterableBindingTypeExpectedForBlobContainer { get; }
             = Create(id: "AZFW0011", title: "Invalid binding type", messageFormat: "The binding type '{0}' must be iterable for container path.",
                 category: Constants.DiagnosticsCategories.Usage, severity: DiagnosticSeverity.Error);
+
+        public static DiagnosticDescriptor SessionMessageActionsRequiresSessions { get; }
+            = Create(id: "AZFW0020", title: "Sessions must be enabled to bind to ServiceBusSessionMessageActions", messageFormat: "The parameter '{0}' binds to ServiceBusSessionMessageActions, but the ServiceBusTrigger does not set IsSessionsEnabled = true.",
+                category: Constants.DiagnosticsCategories.Usage, severity: DiagnosticSeverity.Error);
     }
 }

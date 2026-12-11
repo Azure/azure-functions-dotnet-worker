@@ -1,6 +1,10 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
+using System.Text.Json;
+using Azure.Functions.Sdk.Tasks.Extensions;
+using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
 using Mono.Cecil;
 
 namespace Azure.Functions.Sdk.Tests;
@@ -59,6 +63,44 @@ public class FunctionsAssemblyScannerStartupTests
                 references.Single().Name.Should().Be("ExternalFunctionsStartup");
             }
         }
+
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WriteExtensionMetadata_ResolvesStartupAttributeFromOtherExtensionReference(bool excludeDependencyFromScan)
+    {
+        using TempDirectory directory = new();
+        string consumerDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "consumer")).FullName;
+        string dependencyDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "dependency")).FullName;
+        string assemblyPath = Path.Combine(consumerDirectory, "Consumer.dll");
+        string dependencyPath = Path.Combine(dependencyDirectory, "CustomAttributes.dll");
+        CreateDerivedStartupConsumerAssembly(assemblyPath, dependencyPath, invalidAttribute: false);
+
+        TaskItem dependency = new(dependencyPath);
+        if (excludeDependencyFromScan)
+        {
+            dependency.SetMetadata("NuGetPackageId", "Microsoft.Extensions.CustomAttributes");
+        }
+
+        string outputPath = Path.Combine(directory.Path, "extensions.json");
+        using WriteExtensionMetadata task = new()
+        {
+            OutputPath = outputPath,
+            ExtensionReferences = [new TaskItem(assemblyPath), dependency],
+            BuildEngine = Mock.Of<IBuildEngine>(),
+        };
+
+        task.Execute().Should().BeTrue();
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllText(outputPath));
+        JsonElement startup = metadata.RootElement.GetProperty("extensions").EnumerateArray().Should().ContainSingle().Subject;
+        startup.GetProperty("name").GetString().Should().Be("ExternalFunctionsStartup");
+        startup.GetProperty("typeName").GetString().Should().StartWith(
+            "Azure.Functions.Sdk.Tests.ExternalFunctionsStartup, Consumer");
 
         using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);

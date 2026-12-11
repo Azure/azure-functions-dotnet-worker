@@ -37,8 +37,10 @@ public static class FunctionsAssemblyScanner
     /// </summary>
     /// <param name="assembly">The disk path of the assembly to scan.</param>
     /// <param name="logger">The optional logger.</param>
+    /// <param name="searchDirectories">Additional directories containing extension dependencies.</param>
     /// <returns>The found WebJobs references, if any.</returns>
-    public static IReadOnlyList<WebJobsReference> GetWebJobsReferences(string assembly, ILogger? logger = null)
+    public static IReadOnlyList<WebJobsReference> GetWebJobsReferences(
+        string assembly, ILogger? logger = null, IReadOnlyList<string>? searchDirectories = null)
     {
         Throw.IfNullOrEmpty(assembly);
         using FileStream stream = File.OpenRead(assembly);
@@ -50,7 +52,7 @@ public static class FunctionsAssemblyScanner
 
         // The MetadataReader reads from memory owned by the PEReader, so results must be materialized
         // (FromModule returns a concrete list) before the PEReader is disposed.
-        return WebJobsReference.FromModule(peReader.GetMetadataReader(), assembly, logger);
+        return WebJobsReference.FromModule(peReader.GetMetadataReader(), assembly, logger, searchDirectories);
     }
 
     /// <summary>

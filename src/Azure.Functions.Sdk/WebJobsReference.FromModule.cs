@@ -22,9 +22,10 @@ public sealed partial class WebJobsReference
     /// <param name="reader">The metadata reader for the assembly to scan.</param>
     /// <param name="assemblyPath">The disk path of the assembly being scanned.</param>
     /// <param name="logger">The optional logger.</param>
+    /// <param name="searchDirectories">Additional directories containing extension dependencies.</param>
     /// <returns>The found WebJobs references, if any.</returns>
     public static IReadOnlyList<WebJobsReference> FromModule(
-        MetadataReader reader, string assemblyPath, ILogger? logger = null)
+        MetadataReader reader, string assemblyPath, ILogger? logger = null, IReadOnlyList<string>? searchDirectories = null)
     {
         Throw.IfNull(reader);
         Throw.IfNullOrEmpty(assemblyPath);
@@ -37,7 +38,7 @@ public sealed partial class WebJobsReference
         foreach (CustomAttributeHandle handle in reader.GetAssemblyDefinition().GetCustomAttributes())
         {
             CustomAttribute attribute = reader.GetCustomAttribute(handle);
-            if (!IsWebJobsStartupAttribute(reader, attribute, assemblyPath, logger))
+            if (!IsWebJobsStartupAttribute(reader, attribute, assemblyPath, logger, searchDirectories))
             {
                 continue;
             }
@@ -83,16 +84,17 @@ public sealed partial class WebJobsReference
     }
 
     private static bool IsWebJobsStartupAttribute(
-        MetadataReader reader, CustomAttribute attribute, string assemblyPath, ILogger logger)
+        MetadataReader reader, CustomAttribute attribute, string assemblyPath, ILogger logger,
+        IReadOnlyList<string>? searchDirectories)
     {
         try
         {
             // Match known marker names before resolving their definitions, since the assemblies
             // defining WebJobsStartupAttribute and FunctionsStartupAttribute may be absent.
             return reader.AttributeInheritsFrom(
-                attribute, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath)
+                attribute, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath, searchDirectories)
                 || reader.AttributeInheritsFrom(
-                    attribute, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath);
+                    attribute, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath, searchDirectories);
         }
         catch (Exception ex) when (ex is FileNotFoundException or BadImageFormatException)
         {

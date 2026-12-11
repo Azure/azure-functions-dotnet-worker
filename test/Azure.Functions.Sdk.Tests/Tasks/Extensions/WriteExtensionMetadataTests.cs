@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Azure.Functions.Sdk.Tests;
 using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
 
 namespace Azure.Functions.Sdk.Tasks.Extensions.Tests;
 
@@ -67,6 +68,24 @@ public class WriteExtensionMetadataTests
         bool result = task.Execute(); // run again, should regenerate
         result.Should().BeTrue();
         _fileSystem.File.GetLastWriteTimeUtc(ExtensionJsonPath).Should().BeAfter(time);
+    }
+
+    [Fact]
+    public void ExcludedReferenceChange_InvalidatesHash()
+    {
+        string dependencyPath = _fileSystem.Path.GetFullPath("CustomAttributes.dll");
+        _fileSystem.AddFile(dependencyPath, new MockFileData(string.Empty));
+        TaskItem dependency = new(dependencyPath);
+        dependency.SetMetadata("NuGetPackageId", "Microsoft.Extensions.CustomAttributes");
+        using WriteExtensionMetadata task = CreateTask([dependency]);
+        task.Execute().Should().BeTrue();
+        string originalHash = _fileSystem.File.ReadAllText(ExtensionJsonPath + ".hash");
+
+        _fileSystem.File.SetLastWriteTimeUtc(
+            dependencyPath, _fileSystem.File.GetLastWriteTimeUtc(dependencyPath).AddMinutes(1));
+
+        task.Execute().Should().BeTrue();
+        _fileSystem.File.ReadAllText(ExtensionJsonPath + ".hash").Should().NotBe(originalHash);
     }
 
     private void ValidateExtensionJson(params WebJobsPackage[] expectedPackages)

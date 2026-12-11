@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using Azure.Functions.Sdk.Tests;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
+using static Azure.Functions.Sdk.Tests.AssemblyScannerTestFixtures;
 
 namespace Azure.Functions.Sdk.Tasks.Extensions.Tests;
 
@@ -86,6 +87,43 @@ public class WriteExtensionMetadataTests
 
         task.Execute().Should().BeTrue();
         _fileSystem.File.ReadAllText(ExtensionJsonPath + ".hash").Should().NotBe(originalHash);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolvesStartupAttributeFromOtherExtensionReference(bool excludeDependencyFromScan)
+    {
+        using TempDirectory directory = new();
+        string consumerDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "consumer")).FullName;
+        string dependencyDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "dependency")).FullName;
+        string assemblyPath = CopyExtension("TestExtension.ExternalStartup", consumerDirectory);
+        string dependencyPath = CopyExtension("TestExtension.StartupAttributes", dependencyDirectory);
+
+        TaskItem dependency = new(dependencyPath);
+        if (excludeDependencyFromScan)
+        {
+            dependency.SetMetadata("NuGetPackageId", "Microsoft.Extensions.CustomAttributes");
+        }
+
+        string outputPath = Path.Combine(directory.Path, "extensions.json");
+        using WriteExtensionMetadata task = new()
+        {
+            OutputPath = outputPath,
+            ExtensionReferences = [new TaskItem(assemblyPath), dependency],
+            BuildEngine = Mock.Of<IBuildEngine>(),
+        };
+
+        task.Execute().Should().BeTrue();
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllText(outputPath));
+        JsonElement startup = metadata.RootElement.GetProperty("extensions").EnumerateArray().Should().ContainSingle().Subject;
+        startup.GetProperty("name").GetString().Should().Be("ExternalFunctionsStartup");
+        startup.GetProperty("typeName").GetString().Should().StartWith(
+            "TestExtension.ExternalFunctionsStartup, TestExtension.ExternalStartup");
+
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
     private void ValidateExtensionJson(params WebJobsPackage[] expectedPackages)

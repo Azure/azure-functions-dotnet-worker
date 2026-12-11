@@ -30,29 +30,29 @@ internal static class ReflectionExtensions
 
         /// <summary>
         /// Walks the attribute type's inheritance chain by metadata name, inspecting extension dependencies
-        /// when a base type is external and has not already matched <paramref name="targetFullName"/>.
+        /// when a base type is external and has not already matched <paramref name="predicate"/>.
         /// </summary>
         /// <param name="reader">The metadata reader for the scanned assembly.</param>
         /// <param name="attribute">The custom attribute to inspect.</param>
-        /// <param name="targetFullName">The full name to match against.</param>
-        /// <param name="comparison">The string comparison to use.</param>
+        /// <param name="predicate">The predicate used to match each type's full name.</param>
         /// <param name="assemblyPath">The scanned assembly path, used to locate sibling dependencies.</param>
         /// <param name="searchDirectories">Additional directories containing extension dependencies.</param>
         /// <returns><c>true</c> if a matching type is found; otherwise <c>false</c>.</returns>
         public bool AttributeInheritsFrom(
-            CustomAttribute attribute, string targetFullName, StringComparison comparison, string assemblyPath,
+            CustomAttribute attribute, Func<string, bool> predicate, string assemblyPath,
             IReadOnlyList<string>? searchDirectories = null)
         {
             Throw.IfNull(reader);
+            Throw.IfNull(predicate);
             EntityHandle typeHandle = GetAttributeTypeHandle(reader, attribute.Constructor);
             return TypeInheritsFrom(
-                reader, typeHandle, targetFullName, comparison, Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!,
+                reader, typeHandle, predicate, Path.GetDirectoryName(Path.GetFullPath(assemblyPath))!,
                 searchDirectories, []);
         }
     }
 
     private static bool TypeInheritsFrom(
-        MetadataReader reader, EntityHandle typeHandle, string targetFullName, StringComparison comparison,
+        MetadataReader reader, EntityHandle typeHandle, Func<string, bool> predicate,
         string assemblyDirectory, IReadOnlyList<string>? searchDirectories,
         HashSet<(Guid ModuleId, EntityHandle Handle)> visitedTypes)
     {
@@ -60,7 +60,7 @@ internal static class ReflectionExtensions
         while (!typeHandle.IsNil && visitedTypes.Add((moduleId, typeHandle)))
         {
             string? fullName = GetTypeFullName(reader, typeHandle);
-            if (string.Equals(fullName, targetFullName, comparison))
+            if (fullName is not null && predicate(fullName))
             {
                 return true;
             }
@@ -88,36 +88,46 @@ internal static class ReflectionExtensions
             }
 
             AssemblyReference assembly = reader.GetAssemblyReference((AssemblyReferenceHandle)scope);
-            string assemblyName = reader.GetString(assembly.Name);
-            string? dependencyPath = Path.Combine(assemblyDirectory, assemblyName + ".dll");
-            if (!File.Exists(dependencyPath))
+            string? dependencyPath = FindAssemblyPath(reader.GetString(assembly.Name), assemblyDirectory, searchDirectories);
+            if (dependencyPath is null)
             {
-                dependencyPath = searchDirectories?
-                    .Select(directory => Path.Combine(directory, assemblyName + ".dll"))
-                    .FirstOrDefault(File.Exists);
-                if (dependencyPath is null)
-                {
-                    return false;
-                }
+                return false;
             }
 
             using FileStream stream = File.OpenRead(dependencyPath);
             using PEReader peReader = new(stream);
             MetadataReader dependencyReader = peReader.GetMetadataReader();
-            foreach (TypeDefinitionHandle handle in dependencyReader.TypeDefinitions)
-            {
-                if (string.Equals(GetTypeFullName(dependencyReader, handle), fullName, StringComparison.Ordinal))
-                {
-                    return TypeInheritsFrom(
-                        dependencyReader, handle, targetFullName, comparison, Path.GetDirectoryName(dependencyPath)!,
-                        searchDirectories, visitedTypes);
-                }
-            }
-
-            return false;
+            TypeDefinitionHandle definition = FindTypeDefinition(dependencyReader, fullName);
+            return !definition.IsNil && TypeInheritsFrom(
+                dependencyReader, definition, predicate, Path.GetDirectoryName(dependencyPath)!,
+                searchDirectories, visitedTypes);
         }
 
         return false;
+    }
+
+    private static string? FindAssemblyPath(
+        string assemblyName, string assemblyDirectory, IReadOnlyList<string>? searchDirectories)
+    {
+        string siblingPath = Path.Combine(assemblyDirectory, assemblyName + ".dll");
+        return File.Exists(siblingPath)
+            ? siblingPath
+            : searchDirectories?
+                .Select(directory => Path.Combine(directory, assemblyName + ".dll"))
+                .FirstOrDefault(File.Exists);
+    }
+
+    private static TypeDefinitionHandle FindTypeDefinition(MetadataReader reader, string? fullName)
+    {
+        foreach (TypeDefinitionHandle handle in reader.TypeDefinitions)
+        {
+            if (string.Equals(GetTypeFullName(reader, handle), fullName, StringComparison.Ordinal))
+            {
+                return handle;
+            }
+        }
+
+        return default;
     }
 
     extension(CustomAttribute attribute)

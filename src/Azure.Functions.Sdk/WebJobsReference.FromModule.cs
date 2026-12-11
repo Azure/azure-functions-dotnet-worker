@@ -92,9 +92,11 @@ public sealed partial class WebJobsReference
             // Match known marker names before resolving their definitions, since the assemblies
             // defining WebJobsStartupAttribute and FunctionsStartupAttribute may be absent.
             return reader.AttributeInheritsFrom(
-                attribute, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath, searchDirectories)
-                || reader.AttributeInheritsFrom(
-                    attribute, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase, assemblyPath, searchDirectories);
+                attribute,
+                static typeName => string.Equals(typeName, WebJobsStartupAttributeType, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(typeName, FunctionsStartupAttributeType, StringComparison.OrdinalIgnoreCase),
+                assemblyPath,
+                searchDirectories);
         }
         catch (Exception ex) when (ex is FileNotFoundException or BadImageFormatException)
         {

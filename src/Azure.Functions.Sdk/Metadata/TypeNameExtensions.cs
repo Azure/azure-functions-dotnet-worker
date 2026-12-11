@@ -10,42 +10,45 @@ namespace Azure.Functions.Sdk.Metadata;
 /// </summary>
 internal static class TypeNameExtensions
 {
-    /// <summary>
-    /// Gets the metadata name of a type. This is a stable, assembly-qualifier-free name in the format:
-    /// <c>Namespace.Outer/Inner`1&lt;System.String&gt;</c>. It is used for type comparisons and error messages.
-    /// </summary>
-    /// <param name="type">The type to get the name for.</param>
-    /// <returns>The metadata name.</returns>
-    public static string GetMetadataName(this Type type)
+    extension (Type type)
     {
-        StringBuilder builder = new();
-        AppendMetadataName(builder, type);
-        return builder.ToString();
-    }
-
-    /// <summary>
-    /// Gets the reflection full name of a type (nested types separated by '+') without generic arguments.
-    /// </summary>
-    /// <param name="type">The type to get the name for.</param>
-    /// <returns>The reflection full name.</returns>
-    public static string GetReflectionFullName(this Type type)
-    {
-        if (type.IsNested && type.DeclaringType is { } declaring)
+        /// <summary>
+        /// Gets the metadata name of a type. This is a stable, assembly-qualifier-free name in the format:
+        /// <c>Namespace.Outer/Inner`1&lt;System.String&gt;</c>. It is used for type comparisons and error messages.
+        /// </summary>
+        /// <returns>The metadata name.</returns>
+        public string GetMetadataName()
         {
-            return $"{declaring.GetReflectionFullName()}+{type.Name}";
+            StringBuilder builder = new();
+            AppendMetadataName(builder, type);
+            return builder.ToString();
         }
 
-        return string.IsNullOrEmpty(type.Namespace) ? type.Name : $"{type.Namespace}.{type.Name}";
+        /// <summary>
+        /// Gets the reflection full name of a type (nested types separated by '+') without generic arguments.
+        /// </summary>
+        /// <returns>The reflection full name.</returns>
+        public string GetReflectionFullName()
+        {
+            if (type.IsNested && type.DeclaringType is { } declaring)
+            {
+                return $"{declaring.GetReflectionFullName()}+{type.Name}";
+            }
+
+            return string.IsNullOrEmpty(type.Namespace) ? type.Name : $"{type.Namespace}.{type.Name}";
+        }
     }
 
-    /// <summary>
-    /// Checks if the metadata name of a type matches the given name.
-    /// </summary>
-    /// <param name="type">The type to check.</param>
-    /// <param name="metadataName">The metadata name to compare against.</param>
-    /// <returns><c>true</c> if the names match, <c>false</c> otherwise.</returns>
-    public static bool IsType(this Type? type, string metadataName)
-        => type is not null && string.Equals(type.GetMetadataName(), metadataName, StringComparison.Ordinal);
+    extension (Type? type)
+    {
+        /// <summary>
+        /// Checks if the metadata name of a type matches the given name.
+        /// </summary>
+        /// <param name="metadataName">The metadata name to compare against.</param>
+        /// <returns><c>true</c> if the names match, <c>false</c> otherwise.</returns>
+        public bool IsType(string metadataName)
+            => type is not null && string.Equals(type.GetMetadataName(), metadataName, StringComparison.Ordinal);
+    }
 
     private static void AppendMetadataName(StringBuilder builder, Type type)
     {

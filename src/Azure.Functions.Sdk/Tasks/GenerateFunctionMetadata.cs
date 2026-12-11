@@ -14,6 +14,7 @@ namespace Azure.Functions.Sdk.Tasks;
 /// This is used for languages which do not support the function metadata source generator, such as F#.
 /// </remarks>
 /// <param name="fileSystem">The file system to write the file to.</param>
+[MSBuildMultiThreadableTask]
 public class GenerateFunctionMetadata(IFileSystem fileSystem)
     : Microsoft.Build.Utilities.Task
 {

@@ -15,46 +15,47 @@ internal static class CustomAttributeDataExtensions
     private const BindingFlags DeclaredMembers = BindingFlags.DeclaredOnly | BindingFlags.Public
         | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
-    /// <summary>
-    /// Gets all properties defined by an attribute: default values (via DefaultValueAttribute),
-    /// constructor arguments (keyed by parameter name), and named property arguments.
-    /// </summary>
-    /// <param name="attribute">The attribute data.</param>
-    /// <returns>A dictionary of property names to values.</returns>
-    /// <remarks>
-    /// To avoid needing to instantiate any types, this assumes constructor argument names equal property names.
-    /// </remarks>
-    public static IDictionary<string, object> GetAllDefinedProperties(this CustomAttributeData attribute)
+    extension (CustomAttributeData attribute)
     {
-        OrderedMap properties = [];
-        LoadDefaultProperties(properties, attribute);
-        LoadConstructorArguments(properties, attribute);
-        LoadNamedProperties(properties, attribute);
-        return properties;
+        /// <summary>
+        /// Gets all properties defined by an attribute: default values (via DefaultValueAttribute),
+        /// constructor arguments (keyed by parameter name), and named property arguments.
+        /// </summary>
+        /// <returns>A dictionary of property names to values.</returns>
+        /// <remarks>
+        /// To avoid needing to instantiate any types, this assumes constructor argument names equal property names.
+        /// </remarks>
+        public IDictionary<string, object> GetAllDefinedProperties()
+        {
+            OrderedMap properties = [];
+            LoadDefaultProperties(properties, attribute);
+            LoadConstructorArguments(properties, attribute);
+            LoadNamedProperties(properties, attribute);
+            return properties;
+        }
+
+        /// <summary>
+        /// Checks if the attribute type matches the given metadata name.
+        /// </summary>
+        /// <param name="metadataName">The metadata name of the attribute type.</param>
+        /// <returns><c>true</c> if the attribute is of the given type.</returns>
+        public bool IsAttribute(string metadataName) => attribute.AttributeType.IsType(metadataName);
     }
 
-    /// <summary>
-    /// Gets the declared properties of a type, regardless of visibility.
-    /// </summary>
-    /// <param name="type">The type.</param>
-    /// <returns>The declared properties.</returns>
-    public static PropertyInfo[] GetDeclaredProperties(this Type type) => type.GetProperties(DeclaredMembers);
+    extension (Type type)
+    {
+        /// <summary>
+        /// Gets the declared properties of a type, regardless of visibility.
+        /// </summary>
+        /// <returns>The declared properties.</returns>
+        public PropertyInfo[] GetDeclaredProperties() => type.GetProperties(DeclaredMembers);
 
-    /// <summary>
-    /// Gets the declared methods of a type, regardless of visibility.
-    /// </summary>
-    /// <param name="type">The type.</param>
-    /// <returns>The declared methods.</returns>
-    public static MethodInfo[] GetDeclaredMethods(this Type type) => type.GetMethods(DeclaredMembers);
-
-    /// <summary>
-    /// Checks if the attribute type matches the given metadata name.
-    /// </summary>
-    /// <param name="attribute">The attribute data.</param>
-    /// <param name="metadataName">The metadata name of the attribute type.</param>
-    /// <returns><c>true</c> if the attribute is of the given type.</returns>
-    public static bool IsAttribute(this CustomAttributeData attribute, string metadataName)
-        => attribute.AttributeType.IsType(metadataName);
+        /// <summary>
+        /// Gets the declared methods of a type, regardless of visibility.
+        /// </summary>
+        /// <returns>The declared methods.</returns>
+        public MethodInfo[] GetDeclaredMethods() => type.GetMethods(DeclaredMembers);
+    }
 
     private static void LoadDefaultProperties(IDictionary<string, object> properties, CustomAttributeData attribute)
     {

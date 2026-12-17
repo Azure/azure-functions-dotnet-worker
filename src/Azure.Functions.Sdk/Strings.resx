@@ -153,6 +153,9 @@
   <data name="AZFW0111_Warning_WorkerPackageNotReferenced" xml:space="preserve">
     <value>No Azure Functions worker package was found after restore. Add a package reference to 'Microsoft.Azure.Functions.Worker' (or a package that depends on it) so the worker runtime is available.</value>
   </data>
+  <data name="AZFW0112_Error_FunctionMetadataGenerationFailed" xml:space="preserve">
+    <value>Unable to generate Azure Functions metadata for '{0}'. {1}</value>
+  </data>
   <data name="Deploy_AsyncDeployment" xml:space="preserve">
     <value>Asynchronous deployment. Polling status at {0}</value>
   </data>
@@ -224,5 +227,23 @@
   </data>
   <data name="ValidatePackages_TargetFrameworkMissing" xml:space="preserve">
     <value>Target framework is missing for extension package(s):\r\n  {0}</value>
+  </data>
+  <data name="FunctionMetadata_Collecting" xml:space="preserve">
+    <value>Collecting function metadata from '{0}'.</value>
+  </data>
+  <data name="FunctionMetadata_SkippingBadImage" xml:space="preserve">
+    <value>Skipping file '{0}' because it is not a valid .NET assembly.</value>
+  </data>
+  <data name="FunctionMetadata_FoundFunctions" xml:space="preserve">
+    <value>Found {0} function(s) in '{1}'.</value>
+  </data>
+  <data name="FunctionMetadata_AssemblyFailed" xml:space="preserve">
+    <value>Failed to generate function metadata from '{0}': {1}</value>
+  </data>
+  <data name="FunctionMetadata_CouldNotEvaluate" xml:space="preserve">
+    <value>Could not evaluate '{0}' for function metadata. Exception message: {1}</value>
+  </data>
+  <data name="FunctionMetadata_WriteRetry" xml:space="preserve">
+    <value>Could not write function metadata. Error: '{0}'. Beginning retry {1} of {2} in {3}ms.</value>
   </data>
 </root>

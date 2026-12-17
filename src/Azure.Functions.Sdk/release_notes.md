@@ -4,6 +4,8 @@
 - My change description (#PR/#issue)
 -->
 
+- Add F# support: generate `functions.metadata` from the compiled assembly for projects that cannot use the metadata source generator. Enabled automatically for F# and opt-in for other languages via `FunctionsGenerateMetadataFile`. (#3508)
+
 ### Azure.Functions.Sdk 1.1.1
 
 - Fix Visual Studio zip deployments failing when the deployment endpoint returns an empty response. (#3539)

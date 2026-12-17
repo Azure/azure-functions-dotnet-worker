@@ -27,6 +27,12 @@ internal sealed class TelemetryProviderV1_37_0 : TelemetryProvider
         {
             yield return kv;
         }
+
+        // The host routes logs to the invocation using this internal key
+        // (see GrpcFunctionsHostLogWriter.AppendInvocationIdToLog). The 1.37.0
+        // schema only defines the faas.invocation_id tag, so emit the
+        // internal key here as well, mirroring TelemetryProviderV1_17_0.
+        yield return new(TraceConstants.InternalKeys.FunctionInvocationId, context.InvocationId);
     }
 
     public override IEnumerable<KeyValuePair<string, object>> GetTagAttributes(FunctionContext context)

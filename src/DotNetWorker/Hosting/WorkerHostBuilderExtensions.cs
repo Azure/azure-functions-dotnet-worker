@@ -3,10 +3,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.Extensions.Hosting
@@ -153,8 +155,18 @@ namespace Microsoft.Extensions.Hosting
             builder
                 .ConfigureHostConfiguration(config =>
                 {
-                    // Add AZURE_FUNCTIONS_ prefixed environment variables
-                    config.AddEnvironmentVariables("AZURE_FUNCTIONS_");
+                    // Add AZURE_FUNCTIONS_ prefixed environment variables, unless
+                    // the builder already registered them. FunctionsApplicationBuilder
+                    // registers this provider first, below the application sources
+                    // (appsettings.json, environment variables, command-line args),
+                    // so adding it again here would put a second copy above them
+                    // and let AZURE_FUNCTIONS_ values override JSON and
+                    // caller-supplied arguments. See #3329.
+                    if (!config.Sources.OfType<EnvironmentVariablesConfigurationSource>()
+                        .Any(source => string.Equals(source.Prefix, "AZURE_FUNCTIONS_", StringComparison.Ordinal)))
+                    {
+                        config.AddEnvironmentVariables("AZURE_FUNCTIONS_");
+                    }
                 })
                 .ConfigureAppConfiguration(configBuilder =>
                 {

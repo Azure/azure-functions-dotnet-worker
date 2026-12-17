@@ -34,7 +34,10 @@ public class FunctionsApplicationBuilder : IHostApplicationBuilder, IFunctionsWo
 
         _hostApplicationBuilder = new HostApplicationBuilder(new HostApplicationBuilderSettings
         {
-            Configuration = configuration
+            Configuration = configuration,
+            // Pass the command-line args through so they are applied once by the
+            // HostApplicationBuilder defaults below (host configuration + app configuration).
+            Args = args
         });
 
         _bootstrapHostBuilder = new BootstrapHostBuilder(_hostApplicationBuilder);
@@ -42,8 +45,13 @@ public class FunctionsApplicationBuilder : IHostApplicationBuilder, IFunctionsWo
         // We'll set the default middleware up just before we build.
         _bootstrapHostBuilder.Context.Properties[SkipDefaultWorkerMiddlewareKey] = true;
 
+        // NOTE: Do not call ConfigureDefaults(args) here. The HostApplicationBuilder
+        // constructor above already applies the same defaults (appsettings.json,
+        // appsettings.{Environment}.json, environment variables, command-line args,
+        // logging, metrics) via HostingHostBuilderExtensions.ApplyDefaultAppConfiguration
+        // and AddDefaultServices. Calling ConfigureDefaults on the bootstrap builder
+        // re-applies all of them, duplicating the configuration sources (see #3329).
         _bootstrapHostBuilder
-                    .ConfigureDefaults(args)
                     .ConfigureServices(services =>
                     {
                         // The console logger can result in duplicate logging.

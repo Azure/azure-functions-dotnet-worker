@@ -67,7 +67,7 @@ public partial class WriteExtensionMetadata(IFileSystem fileSystem)
     private void ExecuteCore()
     {
         List<ITaskItem> assemblies = [.. GetAssembliesToScan()];
-        string hash = CalculateHash(assemblies);
+        string hash = CalculateHash(ExtensionReferences);
         if (!ShouldRun(hash))
         {
             return;
@@ -75,14 +75,18 @@ public partial class WriteExtensionMetadata(IFileSystem fileSystem)
 
         List<WebJobsReference> references = [];
         MSBuildNugetLogger logger = new(Log);
-        FunctionsAssemblyScanner scanner = FunctionsAssemblyScanner.FromTaskItems(ExtensionReferences);
+        // Excluded assemblies may still define base types of startup attributes.
+        string[] searchDirectories = ExtensionReferences
+            .Select(item => _fileSystem.Path.GetDirectoryName(_fileSystem.Path.GetFullPath(item.ItemSpec))!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         foreach (ITaskItem item in assemblies)
         {
             _cts.Token.ThrowIfCancellationRequested();
 
             try
             {
-                references.AddRange(scanner.GetWebJobsReferences(item.ItemSpec, logger));
+                references.AddRange(FunctionsAssemblyScanner.GetWebJobsReferences(item.ItemSpec, logger, searchDirectories));
             }
             catch (Exception)
             {
@@ -107,12 +111,12 @@ public partial class WriteExtensionMetadata(IFileSystem fileSystem)
     /// <remarks>
     /// The hash calculation uses the following as input:
     /// - The tooling generating the hash itself (so any change to tooling forces a project update).
-    /// - The list of extension assemblies (path, write time).
+    /// - All extension references (path, write time), including dependencies excluded from scanning.
     ///
     /// We use this method instead of MSBuild inputs/outputs to ensure we re-run when the total set of
     /// assemblies changes, not just when individual files change.
     /// </remarks>
-    private string CalculateHash(List<ITaskItem> assemblies)
+    private string CalculateHash(IEnumerable<ITaskItem> assemblies)
     {
         using FnvHash64Function algorithm = new();
         using HashObjectWriter hash = new(algorithm);

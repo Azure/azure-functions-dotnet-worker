@@ -6,6 +6,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Azure.Functions.Sdk.Tests;
 using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
+using static Azure.Functions.Sdk.Tests.AssemblyScannerTestFixtures;
 
 namespace Azure.Functions.Sdk.Tasks.Extensions.Tests;
 
@@ -67,6 +69,61 @@ public class WriteExtensionMetadataTests
         bool result = task.Execute(); // run again, should regenerate
         result.Should().BeTrue();
         _fileSystem.File.GetLastWriteTimeUtc(ExtensionJsonPath).Should().BeAfter(time);
+    }
+
+    [Fact]
+    public void ExcludedReferenceChange_InvalidatesHash()
+    {
+        string dependencyPath = _fileSystem.Path.GetFullPath("CustomAttributes.dll");
+        _fileSystem.AddFile(dependencyPath, new MockFileData(string.Empty));
+        TaskItem dependency = new(dependencyPath);
+        dependency.SetMetadata("NuGetPackageId", "Microsoft.Extensions.CustomAttributes");
+        using WriteExtensionMetadata task = CreateTask([dependency]);
+        task.Execute().Should().BeTrue();
+        string originalHash = _fileSystem.File.ReadAllText(ExtensionJsonPath + ".hash");
+
+        _fileSystem.File.SetLastWriteTimeUtc(
+            dependencyPath, _fileSystem.File.GetLastWriteTimeUtc(dependencyPath).AddMinutes(1));
+
+        task.Execute().Should().BeTrue();
+        _fileSystem.File.ReadAllText(ExtensionJsonPath + ".hash").Should().NotBe(originalHash);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolvesStartupAttributeFromOtherExtensionReference(bool excludeDependencyFromScan)
+    {
+        using TempDirectory directory = new();
+        string consumerDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "consumer")).FullName;
+        string dependencyDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "dependency")).FullName;
+        string assemblyPath = CopyExtension("TestExtension.ExternalStartup", consumerDirectory);
+        string dependencyPath = CopyExtension("TestExtension.StartupAttributes", dependencyDirectory);
+
+        TaskItem dependency = new(dependencyPath);
+        if (excludeDependencyFromScan)
+        {
+            dependency.SetMetadata("NuGetPackageId", "Microsoft.Extensions.CustomAttributes");
+        }
+
+        string outputPath = Path.Combine(directory.Path, "extensions.json");
+        using WriteExtensionMetadata task = new()
+        {
+            OutputPath = outputPath,
+            ExtensionReferences = [new TaskItem(assemblyPath), dependency],
+            BuildEngine = Mock.Of<IBuildEngine>(),
+        };
+
+        task.Execute().Should().BeTrue();
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllText(outputPath));
+        JsonElement startup = metadata.RootElement.GetProperty("extensions").EnumerateArray().Should().ContainSingle().Subject;
+        startup.GetProperty("name").GetString().Should().Be("ExternalFunctionsStartup");
+        startup.GetProperty("typeName").GetString().Should().StartWith(
+            "TestExtension.ExternalFunctionsStartup, TestExtension.ExternalStartup");
+
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
     private void ValidateExtensionJson(params WebJobsPackage[] expectedPackages)

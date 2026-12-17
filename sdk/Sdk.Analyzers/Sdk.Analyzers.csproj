@@ -1,8 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <MinorProductVersion>2</MinorProductVersion>
-    <PatchProductVersion>2</PatchProductVersion>
+    <MinorProductVersion>3</MinorProductVersion>
+    <PatchProductVersion>0</PatchProductVersion>
     <OutputType>Library</OutputType>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <IncludeBuildOutput>false</IncludeBuildOutput>

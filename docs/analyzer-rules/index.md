@@ -28,3 +28,4 @@ This page lists all analyzer rules shipped with the Azure Functions .NET Worker 
 | [AZFW0014](AZFW0014.md) | Error | Missing registration for ASP.NET Core Integration |
 | [AZFW0015](AZFW0015.md) | Error | Missing HttpResult attribute for multi-output function |
 | [AZFW0016](AZFW0016.md) | Warning | Missing HttpResult attribute for multi-output function |
+| [AZFW0018](AZFW0018.md) | Error | Unsupported HttpResult attribute property type in multi-output function |

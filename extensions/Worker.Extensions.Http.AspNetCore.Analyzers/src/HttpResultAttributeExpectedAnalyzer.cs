@@ -19,8 +19,9 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
         public const string HttpResponseDataFullName = "Microsoft.Azure.Functions.Worker.Http.HttpResponseData";
         public const string OutputBindingFullName = "Microsoft.Azure.Functions.Worker.Extensions.Abstractions.OutputBindingAttribute";
 
-        public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(DiagnosticDescriptors.MultipleOutputHttpTriggerWithoutHttpResultAttribute, 
-                                                                                                DiagnosticDescriptors.MultipleOutputWithHttpResponseDataWithoutHttpResultAttribute);
+        public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(DiagnosticDescriptors.MultipleOutputHttpTriggerWithoutHttpResultAttribute,
+                                                                                                DiagnosticDescriptors.MultipleOutputWithHttpResponseDataWithoutHttpResultAttribute,
+                                                                                                DiagnosticDescriptors.UnsupportedHttpResultPropertyType);
 
         public override void Initialize(AnalysisContext context)
         {
@@ -108,6 +109,87 @@ namespace Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
                 context.ReportDiagnostic(diagnostic);
             }
 
+            // A property marked with [HttpResult] whose type the ASP.NET Core
+            // integration cannot turn into an HTTP response (see
+            // FunctionsHttpProxyingMiddleware.TryHandleHttpResult, which only
+            // handles HttpResponseData, IActionResult and IResult) is silently
+            // dropped at runtime: the call returns 200 with an empty body and
+            // only a Trace-level "No HTTP response returned" message. Diagnose it.
+            var httpResultProperties = returnTypeSymbol.GetMembers()
+                .OfType<IPropertySymbol>()
+                .Where(prop => prop.GetAttributes().Any(attr => SymbolEqualityComparer.Default.Equals(attr.AttributeClass, httpResultAttributeSymbol)));
+
+            foreach (var httpResultProperty in httpResultProperties)
+            {
+                if (!IsSupportedHttpResultType(httpResultProperty.Type, semanticModel))
+                {
+                    var propertySyntax = httpResultProperty.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as PropertyDeclarationSyntax;
+                    var location = propertySyntax?.Identifier.GetLocation() ?? methodDeclaration.ReturnType.GetLocation();
+                    var diagnostic = Diagnostic.Create(DiagnosticDescriptors.UnsupportedHttpResultPropertyType, location, httpResultProperty.Name, functionName.ToString(), httpResultProperty.Type.ToDisplayString());
+                    context.ReportDiagnostic(diagnostic);
+                }
+            }
+        }
+
+        private static bool IsSupportedHttpResultType(ITypeSymbol type, SemanticModel semanticModel)
+        {
+            if (type is IErrorTypeSymbol)
+            {
+                return true;
+            }
+
+            // A nullable struct is boxed as its underlying value when the
+            // property is read, so Nullable<T> supports the response exactly
+            // when T does (see FunctionsHttpProxyingMiddleware.TryHandleHttpResult,
+            // which switches on the runtime value). Unwrap before checking the
+            // interfaces: Nullable<T> itself implements neither IActionResult
+            // nor IResult, so without this a populated nullable result struct
+            // would be incorrectly rejected.
+            if (type is INamedTypeSymbol nullableType
+                && nullableType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            {
+                type = nullableType.TypeArguments[0];
+            }
+
+            // object can hold any runtime value, including a supported
+            // IActionResult/IResult (for example, new OkObjectResult(...)):
+            // TryHandleHttpResult receives the actual property value, so such
+            // a response works at runtime. The declared type alone cannot
+            // prove the value is unsupported, so do not report it. A concrete
+            // unsupported type (plain DTO, string, ...) is still diagnosed.
+            if (type.SpecialType == SpecialType.System_Object)
+            {
+                return true;
+            }
+
+            var httpResponseDataSymbol = semanticModel.Compilation.GetTypeByMetadataName(HttpResponseDataFullName);
+            if (type.IsOrDerivedFrom(httpResponseDataSymbol))
+            {
+                return true;
+            }
+
+            var iActionResultType = semanticModel.Compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Mvc.IActionResult");
+            var iResultType = semanticModel.Compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Http.IResult");
+
+            if (SymbolEqualityComparer.Default.Equals(type, iActionResultType) ||
+                SymbolEqualityComparer.Default.Equals(type, iResultType))
+            {
+                return true;
+            }
+
+            if (type is INamedTypeSymbol namedType)
+            {
+                foreach (var iface in namedType.AllInterfaces)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(iface, iActionResultType) ||
+                        SymbolEqualityComparer.Default.Equals(iface, iResultType))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private static bool IsHttpReturnType(ISymbol symbol, SemanticModel semanticModel)

@@ -40,7 +40,12 @@ namespace Microsoft.Azure.Functions.Worker
             builder.Services.Configure<WorkerOptions>((workerOption) =>
             {
                 workerOption.InputConverters.RegisterAt<HttpContextConverter>(0);
-                workerOption.Capabilities[Constants.HttpUriCapability] = HttpUriProvider.HttpUriString;
+                // The HttpUri capability is deliberately not set here: it is
+                // advertised by HttpUriAdvertisementService only once Kestrel is
+                // listening, using the actual bound endpoint. Advertising a URI
+                // before the listener is ready (or a port picked in advance) is
+                // what let the host proxy to an endpoint that was not accepting
+                // connections yet. See issue #3526.
             });
 
             return builder;

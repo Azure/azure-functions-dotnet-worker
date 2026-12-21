@@ -12,6 +12,7 @@ using Microsoft.Azure.Functions.Worker.Context.Features;
 using Microsoft.Azure.Functions.Worker.Grpc.Messages;
 using Microsoft.Azure.Functions.Worker.Handlers;
 using Microsoft.Azure.Functions.Worker.OutputBindings;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -188,6 +189,38 @@ namespace Microsoft.Azure.Functions.Worker.Tests
             Assert.NotEqual("System.Exception", response.Result.Exception.Type.ToString());
             Assert.NotEqual(exceptionMessage, response.Result.Exception.Message);
             Assert.False(response.Result.Exception.IsUserException);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task InvokeAsync_FunctionDisposalThrows_ReturnsOriginalFailure(bool invocationFailed)
+        {
+            using var services = new ServiceCollection().BuildServiceProvider();
+            _mockApplication
+                .Setup(m => m.CreateContext(It.IsAny<IInvocationFeatures>(), It.IsAny<CancellationToken>()))
+                .Returns<IInvocationFeatures, CancellationToken>((features, token) =>
+                {
+                    features.Set<FunctionDefinition>(new TestFunctionDefinition());
+                    return new DefaultFunctionContext(services.GetRequiredService<IServiceScopeFactory>(), features, token);
+                });
+            _mockApplication
+                .Setup(m => m.InvokeFunctionAsync(It.IsAny<FunctionContext>()))
+                .Returns<FunctionContext>(context =>
+                {
+                    new DefaultFunctionActivator().CreateInstance(typeof(ThrowingFunction), context);
+                    return invocationFailed ? Task.FromException(new InvalidOperationException("invoke")) : Task.CompletedTask;
+                });
+
+            var response = await CreateInvocationHandler().InvokeAsync(TestUtility.CreateInvocationRequest());
+
+            Assert.Equal(StatusResult.Types.Status.Failure, response.Result.Status);
+            Assert.Equal(invocationFailed ? "invoke" : "dispose", response.Result.Exception.Message);
+        }
+
+        private sealed class ThrowingFunction : IDisposable
+        {
+            public void Dispose() => throw new InvalidOperationException("dispose");
         }
 
         [Fact]

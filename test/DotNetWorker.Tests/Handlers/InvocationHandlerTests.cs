@@ -191,19 +191,37 @@ namespace Microsoft.Azure.Functions.Worker.Tests
             Assert.False(response.Result.Exception.IsUserException);
         }
 
+        [Fact]
+        public async Task InvokeAsync_DisposesFunctionAfterSerializationAndBeforeDependency()
+        {
+            var events = new List<string>();
+            using var services = new ServiceCollection()
+                .AddSingleton(events)
+                .AddScoped<ScopedDependency>()
+                .BuildServiceProvider();
+            UseDefaultFunctionContext(services);
+            _mockApplication
+                .Setup(m => m.InvokeFunctionAsync(It.IsAny<FunctionContext>()))
+                .Returns<FunctionContext>(context =>
+                {
+                    context.GetBindings().InvocationResult = new DefaultFunctionActivator().CreateInstance(typeof(DisposableOutput), context);
+                    return Task.CompletedTask;
+                });
+
+            var response = await CreateInvocationHandler().InvokeAsync(TestUtility.CreateInvocationRequest());
+
+            Assert.Equal(StatusResult.Types.Status.Success, response.Result.Status);
+            Assert.Equal("{\"Value\":\"ok\"}", response.ReturnValue.Json);
+            Assert.Equal(new[] { "serialize", "function", "dependency" }, events);
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public async Task InvokeAsync_FunctionDisposalThrows_ReturnsOriginalFailure(bool invocationFailed)
         {
             using var services = new ServiceCollection().BuildServiceProvider();
-            _mockApplication
-                .Setup(m => m.CreateContext(It.IsAny<IInvocationFeatures>(), It.IsAny<CancellationToken>()))
-                .Returns<IInvocationFeatures, CancellationToken>((features, token) =>
-                {
-                    features.Set<FunctionDefinition>(new TestFunctionDefinition());
-                    return new DefaultFunctionContext(services.GetRequiredService<IServiceScopeFactory>(), features, token);
-                });
+            UseDefaultFunctionContext(services);
             _mockApplication
                 .Setup(m => m.InvokeFunctionAsync(It.IsAny<FunctionContext>()))
                 .Returns<FunctionContext>(context =>
@@ -216,6 +234,44 @@ namespace Microsoft.Azure.Functions.Worker.Tests
 
             Assert.Equal(StatusResult.Types.Status.Failure, response.Result.Status);
             Assert.Equal(invocationFailed ? "invoke" : "dispose", response.Result.Exception.Message);
+        }
+
+        private void UseDefaultFunctionContext(IServiceProvider services)
+        {
+            _mockApplication
+                .Setup(m => m.CreateContext(It.IsAny<IInvocationFeatures>(), It.IsAny<CancellationToken>()))
+                .Returns<IInvocationFeatures, CancellationToken>((features, token) =>
+                {
+                    features.Set<FunctionDefinition>(new TestFunctionDefinition());
+                    return new DefaultFunctionContext(services.GetRequiredService<IServiceScopeFactory>(), features, token);
+                });
+        }
+
+        private sealed class ScopedDependency(List<string> events) : IDisposable
+        {
+            public List<string> Events { get; } = events;
+            public void Dispose() => Events.Add("dependency");
+        }
+
+        private sealed class DisposableOutput(ScopedDependency dependency) : IDisposable
+        {
+            private bool _disposed;
+
+            public string Value
+            {
+                get
+                {
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    dependency.Events.Add("serialize");
+                    return "ok";
+                }
+            }
+
+            public void Dispose()
+            {
+                _disposed = true;
+                dependency.Events.Add("function");
+            }
         }
 
         private sealed class ThrowingFunction : IDisposable

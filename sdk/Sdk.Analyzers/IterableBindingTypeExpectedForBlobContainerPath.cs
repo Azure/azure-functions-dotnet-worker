@@ -19,6 +19,7 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
         private const string BlobContainerClientType = "Azure.Storage.Blobs.BlobContainerClient";
 
         private static readonly Regex BlobPathUsesExpression = new Regex("{.*}");
+        private static readonly Regex BlobPathUsesAppSetting = new Regex("%[^%]+%");
 
         public override void Initialize(AnalysisContext context)
         {
@@ -70,6 +71,12 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Analyzers
 
                         // Skip this analyzer if an expression is used for the blob path
                         if (BlobPathUsesExpression.IsMatch(path))
+                        {
+                            continue;
+                        }
+
+                        // Skip this analyzer if an app setting / environment variable reference is used for the blob path
+                        if (BlobPathUsesAppSetting.IsMatch(path))
                         {
                             continue;
                         }

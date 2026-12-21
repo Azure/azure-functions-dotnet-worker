@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Azure.WebJobs" Version="3.0.41" />
+    <Compile Include="../TestExtension.StartupAttributes/ExternalStartupAttribute.cs" Link="ExternalStartupAttribute.cs" />
+  </ItemGroup>
+
+</Project>

@@ -67,6 +67,52 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    Pin `blob/main/` links in the packed README to the release tag (#3375).
+    The README links to the analyzer rules index on `main`, which drifts over
+    time: a shipped SDK version could point at rules added after that version
+    was released (or vice versa). At pack time, rewrite `blob/main/` URLs in a
+    temp copy of the README to `blob/sdk-<version>/` (the release-tag
+    convention, e.g. `sdk-2.1.0`) and pack the rewritten copy instead. The
+    source README is never modified, so local `main` links stay browsable.
+    The reference is derived from the effective package version $(Version),
+    not from VersionPrefix/VersionSuffix: build/Common.props preserves an
+    explicitly supplied -p:Version= (for example, packing with
+    -p:Version=2.2.0 -p:IsLocalBuild=false), so the prefix/suffix pair can
+    disagree with the version actually packed. For local/CI builds the
+    version is computed (VersionPrefix + VersionSuffix, plus -BuildNumber),
+    and no release tag corresponds to it, so the links pin to the commit SHA
+    reported by SourceLink instead — a SHA link always resolves, while a
+    tag for an unreleased version would 404. When no SHA is available (for
+    example, a no-build pack outside a git checkout), fall back to the
+    computed-version tag.
+    Note the hook: this must run BeforeTargets="_GetPackageFiles", which is
+    where Content items are collected into the package. A target hooked to
+    GenerateNuspec runs too late — the file list is already computed by then.
+  -->
+  <Target Name="PinReadmeLinksToReleaseTag" BeforeTargets="_GetPackageFiles" DependsOnTargets="InitializeSourceControlInformation">
+    <PropertyGroup>
+      <_ReadmeComputedVersion>$(VersionPrefix)$(VersionSuffix)</_ReadmeComputedVersion>
+      <_ReadmeVersionIsComputed Condition="'$(Version)' == '$(_ReadmeComputedVersion)'">true</_ReadmeVersionIsComputed>
+      <_ReadmeVersionIsComputed Condition="'$(Version)' == '$(_ReadmeComputedVersion)-$(BuildNumber)'">true</_ReadmeVersionIsComputed>
+      <_ReadmeLinkRef Condition="'$(_ReadmeVersionIsComputed)' != 'true'">sdk-$(Version)</_ReadmeLinkRef>
+      <_ReadmeLinkRef Condition="'$(_ReadmeVersionIsComputed)' == 'true' and '$(SourceRevisionId)' != ''">$(SourceRevisionId)</_ReadmeLinkRef>
+      <_ReadmeLinkRef Condition="'$(_ReadmeLinkRef)' == ''">sdk-$(_ReadmeComputedVersion)</_ReadmeLinkRef>
+      <_ReadmePinnedPath>$(IntermediateOutputPath)README.md</_ReadmePinnedPath>
+      <_ReadmeContent>$([System.IO.File]::ReadAllText('README.md'))</_ReadmeContent>
+      <_ReadmeContent>$(_ReadmeContent.Replace('https://github.com/Azure/azure-functions-dotnet-worker/blob/main/', 'https://github.com/Azure/azure-functions-dotnet-worker/blob/$(_ReadmeLinkRef)/'))</_ReadmeContent>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ReadmePinnedPath)" Lines="$(_ReadmeContent)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Content Remove="README.md" />
+      <Content Include="$(_ReadmePinnedPath)">
+        <Pack>true</Pack>
+        <PackagePath>/</PackagePath>
+      </Content>
+      <FileWrites Include="$(_ReadmePinnedPath)" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <ProjectReference Include="..\FunctionMetadataLoaderExtension\FunctionMetadataLoaderExtension.csproj">
       <PrivateAssets>all</PrivateAssets>

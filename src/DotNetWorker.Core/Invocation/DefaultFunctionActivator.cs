@@ -1,4 +1,4 @@
-﻿// Copyright (c) .NET Foundation. All rights reserved.
+// Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System;
@@ -20,7 +20,15 @@ namespace Microsoft.Azure.Functions.Worker
                 throw new ArgumentNullException(nameof(context));
             }
 
-            return ActivatorUtilities.CreateInstance(context.InstanceServices, instanceType, Array.Empty<object>());
+            var instance = ActivatorUtilities.CreateInstance(context.InstanceServices, instanceType, Array.Empty<object>());
+
+            // ActivatorUtilities resolves dependencies from the scope but does not track the instance itself.
+            if (context is DefaultFunctionContext defaultContext)
+            {
+                defaultContext.RegisterForDisposal(instance);
+            }
+
+            return instance;
         }
     }
 }

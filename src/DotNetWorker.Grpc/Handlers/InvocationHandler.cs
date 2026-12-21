@@ -120,29 +120,47 @@ namespace Microsoft.Azure.Functions.Worker.Handlers
             }
             catch (Exception ex) when (!ex.IsFatal())
             {
-#pragma warning disable CS0618 // Type or member is obsolete
-                response.Result.Exception = _workerOptions.EnableUserCodeException ? ex.ToUserRpcException() : ex.ToRpcException();
-#pragma warning restore CS0618 // Type or member is obsolete
-
-                response.Result.Status = StatusResult.Types.Status.Failure;
-                if (ex.InnerException is TaskCanceledException or OperationCanceledException)
-                {
-                    response.Result.Status = StatusResult.Types.Status.Cancelled;
-                }
+                SetInvocationFailure(response, ex);
             }
             finally
             {
                 _inflightInvocations.TryRemove(request.InvocationId, out var cts);
 
-                if (context is IAsyncDisposable asyncContext)
+                try
                 {
-                    await asyncContext.DisposeAsync();
-                }
+                    if (context is IAsyncDisposable asyncContext)
+                    {
+                        await asyncContext.DisposeAsync();
+                    }
 
-                (context as IDisposable)?.Dispose();
+                    (context as IDisposable)?.Dispose();
+                }
+                catch (Exception ex) when (!ex.IsFatal())
+                {
+                    // A disposal failure must not prevent a response or replace the original error.
+                    if (response.Result.Status == StatusResult.Types.Status.Success)
+                    {
+                        SetInvocationFailure(response, ex);
+                    }
+                    else
+                    {
+                        _logger.LogWarning(ex, "Error disposing invocation '{invocationId}'.", request.InvocationId);
+                    }
+                }
             }
 
             return response;
+        }
+
+        private void SetInvocationFailure(InvocationResponse response, Exception ex)
+        {
+#pragma warning disable CS0618 // Type or member is obsolete
+            response.Result.Exception = _workerOptions.EnableUserCodeException ? ex.ToUserRpcException() : ex.ToRpcException();
+#pragma warning restore CS0618 // Type or member is obsolete
+
+            response.Result.Status = ex.InnerException is TaskCanceledException or OperationCanceledException
+                ? StatusResult.Types.Status.Cancelled
+                : StatusResult.Types.Status.Failure;
         }
 
         public bool TryCancel(string invocationId)

@@ -1,10 +1,12 @@
-﻿// Copyright (c) .NET Foundation. All rights reserved.
+// Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Azure.Functions.Worker.Core;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.Azure.Functions.Worker
@@ -16,6 +18,7 @@ namespace Microsoft.Azure.Functions.Worker
         private IServiceScope? _instanceServicesScope;
         private IServiceProvider? _instanceServices;
         private BindingContext? _bindingContext;
+        private Stack<object>? _disposableInstances;
 
         public DefaultFunctionContext(IServiceScopeFactory serviceScopeFactory, IInvocationFeatures features, CancellationToken cancellationToken = default)
         {
@@ -61,17 +64,58 @@ namespace Microsoft.Azure.Functions.Worker
 
         public override RetryContext RetryContext => Features.GetRequired<IExecutionRetryFeature>().Context;
 
+        internal void RegisterForDisposal(object instance)
+        {
+            if (instance is IDisposable or IAsyncDisposable)
+            {
+                (_disposableInstances ??= new()).Push(instance);
+            }
+        }
+
         public async ValueTask DisposeAsync()
         {
-            if (_instanceServicesScope is IAsyncDisposable asyncServiceScope)
+            // Dispose functions after output serialization, while their dependencies are still available.
+            ExceptionDispatchInfo? firstFailure = null;
+            while (_disposableInstances is { Count: > 0 })
             {
-                await asyncServiceScope.DisposeAsync();
+                var instance = _disposableInstances.Pop();
+                try
+                {
+                    if (instance is IAsyncDisposable asyncInstance)
+                    {
+                        await asyncInstance.DisposeAsync();
+                    }
+                    else
+                    {
+                        ((IDisposable)instance).Dispose();
+                    }
+                }
+                catch (Exception ex) when (!ex.IsFatal())
+                {
+                    firstFailure ??= ExceptionDispatchInfo.Capture(ex);
+                }
             }
 
-            _instanceServicesScope?.Dispose();
+            try
+            {
+                if (_instanceServicesScope is IAsyncDisposable asyncServiceScope)
+                {
+                    await asyncServiceScope.DisposeAsync();
+                }
 
-            _instanceServicesScope = null;
-            _instanceServices = null;
+                _instanceServicesScope?.Dispose();
+            }
+            catch (Exception ex) when (!ex.IsFatal())
+            {
+                firstFailure ??= ExceptionDispatchInfo.Capture(ex);
+            }
+            finally
+            {
+                _instanceServicesScope = null;
+                _instanceServices = null;
+            }
+
+            firstFailure?.Throw();
         }
     }
 }

@@ -43,7 +43,7 @@ public sealed partial class WebJobsReference
                 continue;
             }
 
-            GetStartupTypeAndName(reader, attribute, out string startupTypeName, out string name);
+            (string startupTypeName, string name) = GetStartupTypeAndName(reader, attribute);
 
             assemblyFullName ??= reader.GetAssemblyDefinition().GetAssemblyName().FullName;
             string assemblyQualifiedName = BuildAssemblyQualifiedName(startupTypeName, assemblyFullName);
@@ -54,29 +54,25 @@ public sealed partial class WebJobsReference
         return references;
     }
 
-    private static void GetStartupTypeAndName(
+    private static (string TypeName, string Name) GetStartupTypeAndName(
         MetadataReader reader,
-        CustomAttribute attribute,
-        out string startupType,
-        out string name)
+        CustomAttribute attribute)
     {
         ImmutableArray<CustomAttributeTypedArgument<string>> arguments =
-            ReflectionExtensions.DecodeArguments(attribute).FixedArguments;
+            attribute.DecodeArguments().FixedArguments;
         if (arguments.Length == 1
             && string.Equals(arguments[0].Type, TypeType, StringComparison.Ordinal))
         {
-            startupType = (string)arguments[0].Value!;
-            name = GetSimpleTypeName(startupType);
-            return;
+            string startupType = (string)arguments[0].Value!;
+            return (startupType, GetSimpleTypeName(startupType));
         }
 
         if (arguments.Length == 2
             && string.Equals(arguments[0].Type, TypeType, StringComparison.Ordinal)
             && string.Equals(arguments[1].Type, StringType, StringComparison.Ordinal))
         {
-            startupType = (string)arguments[0].Value!;
-            name = GetName((string)arguments[1].Value!, startupType);
-            return;
+            string startupType = (string)arguments[0].Value!;
+            return (startupType, GetName((string)arguments[1].Value!, startupType));
         }
 
         throw new InvalidOperationException(

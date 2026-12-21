@@ -15,6 +15,33 @@ internal static class ReflectionExtensions
 {
     extension(MetadataReader reader)
     {
+        public string? GetTypeFullName(EntityHandle handle)
+        {
+            return handle.Kind switch
+            {
+                HandleKind.TypeReference => reader.GetTypeFullName((TypeReferenceHandle)handle),
+                HandleKind.TypeDefinition => reader.GetTypeFullName((TypeDefinitionHandle)handle),
+                _ => null,
+            };
+        }
+
+        public string GetTypeFullName(TypeDefinitionHandle handle)
+        {
+            TypeDefinition type = reader.GetTypeDefinition(handle);
+            TypeDefinitionHandle declaringType = type.GetDeclaringType();
+            return declaringType.IsNil
+                ? Combine(reader.GetString(type.Namespace), reader.GetString(type.Name))
+                : $"{reader.GetTypeFullName(declaringType)}+{reader.GetString(type.Name)}";
+        }
+
+        public string GetTypeFullName(TypeReferenceHandle handle)
+        {
+            TypeReference type = reader.GetTypeReference(handle);
+            return type.ResolutionScope.Kind == HandleKind.TypeReference
+                ? $"{reader.GetTypeFullName((TypeReferenceHandle)type.ResolutionScope)}+{reader.GetString(type.Name)}"
+                : Combine(reader.GetString(type.Namespace), reader.GetString(type.Name));
+        }
+
         /// <summary>
         /// Gets the full name of the type that defines the given custom attribute, without resolving
         /// external assemblies. Returns <c>null</c> when the type name cannot be read from metadata.
@@ -25,7 +52,7 @@ internal static class ReflectionExtensions
         public string? GetAttributeTypeName(CustomAttribute attribute)
         {
             Throw.IfNull(reader);
-            return GetTypeFullName(reader, GetAttributeTypeHandle(reader, attribute.Constructor));
+            return reader.GetTypeFullName(GetAttributeTypeHandle(reader, attribute.Constructor));
         }
 
         /// <summary>
@@ -59,7 +86,7 @@ internal static class ReflectionExtensions
         Guid moduleId = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         while (!typeHandle.IsNil && visitedTypes.Add((moduleId, typeHandle)))
         {
-            string? fullName = GetTypeFullName(reader, typeHandle);
+            string? fullName = reader.GetTypeFullName(typeHandle);
             if (fullName is not null && predicate(fullName))
             {
                 return true;
@@ -121,7 +148,7 @@ internal static class ReflectionExtensions
     {
         foreach (TypeDefinitionHandle handle in reader.TypeDefinitions)
         {
-            if (string.Equals(GetTypeFullName(reader, handle), fullName, StringComparison.Ordinal))
+            if (string.Equals(reader.GetTypeFullName(handle), fullName, StringComparison.Ordinal))
             {
                 return handle;
             }
@@ -155,31 +182,6 @@ internal static class ReflectionExtensions
                 reader.GetMemberReference((MemberReferenceHandle)constructor).Parent,
             _ => default,
         };
-    }
-
-    private static string? GetTypeFullName(MetadataReader reader, EntityHandle typeHandle)
-    {
-        switch (typeHandle.Kind)
-        {
-            case HandleKind.TypeReference:
-                TypeReference typeRef = reader.GetTypeReference((TypeReferenceHandle)typeHandle);
-                if (typeRef.ResolutionScope.Kind == HandleKind.TypeReference)
-                {
-                    return $"{GetTypeFullName(reader, typeRef.ResolutionScope)}+{reader.GetString(typeRef.Name)}";
-                }
-
-                return Combine(reader.GetString(typeRef.Namespace), reader.GetString(typeRef.Name));
-            case HandleKind.TypeDefinition:
-                TypeDefinition typeDef = reader.GetTypeDefinition((TypeDefinitionHandle)typeHandle);
-                if (!typeDef.GetDeclaringType().IsNil)
-                {
-                    return $"{GetTypeFullName(reader, typeDef.GetDeclaringType())}+{reader.GetString(typeDef.Name)}";
-                }
-
-                return Combine(reader.GetString(typeDef.Namespace), reader.GetString(typeDef.Name));
-            default:
-                return null;
-        }
     }
 
     private static string Combine(string @namespace, string name)

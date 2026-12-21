@@ -29,25 +29,14 @@ internal sealed class StringTypeProvider : ICustomAttributeTypeProvider<string>
     public string GetSZArrayType(string elementType) => elementType + "[]";
 
     public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
-    {
-        TypeDefinition typeDef = reader.GetTypeDefinition(handle);
-        return Combine(reader.GetString(typeDef.Namespace), reader.GetString(typeDef.Name));
-    }
+        => reader.GetTypeFullName(handle);
 
     public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-    {
-        TypeReference typeRef = reader.GetTypeReference(handle);
-        return Combine(reader.GetString(typeRef.Namespace), reader.GetString(typeRef.Name));
-    }
+        => reader.GetTypeFullName(handle);
 
     public string GetTypeFromSerializedName(string name) => name;
 
     public PrimitiveTypeCode GetUnderlyingEnumType(string type) => PrimitiveTypeCode.Int32;
 
     public bool IsSystemType(string type) => string.Equals(type, SystemTypeName, StringComparison.Ordinal);
-
-    private static string Combine(string @namespace, string name)
-    {
-        return string.IsNullOrEmpty(@namespace) ? name : $"{@namespace}.{name}";
-    }
 }

@@ -1,7 +1,9 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
+using System.Reflection.PortableExecutable;
 using Mono.Cecil;
+using Metadata = System.Reflection.Metadata;
 using static Azure.Functions.Sdk.Tests.AssemblyScannerTestFixtures;
 
 namespace Azure.Functions.Sdk.Tests;
@@ -32,6 +34,42 @@ public class FunctionsAssemblyScannerStartupTests
         reference.Name.Should().Be("MyExplicitName");
         reference.TypeName.Should().StartWith("TestExtension.Startup, TestExtension.NamedStartup");
         reference.HintPath.Should().Be("./.azurefunctions/TestExtension.NamedStartup.dll");
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_ClosedGenericStartupTypes_UseStartupNames()
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = CopyExtension("TestExtension.GenericStartupNames", directory.Path);
+
+        IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
+
+        references.Select(reference => reference.Name).Should().Equal(
+            "GenericWebJobsStartup`1", "Generic", "Explicit", "NestedStartup`1", "Nested", "Complex", "Dictionary`2");
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_ClosedGenericStartupTypes_QualifyOnlyTheOuterType()
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = CopyExtension("TestExtension.GenericStartupNames", directory.Path);
+        using FileStream stream = File.OpenRead(assemblyPath);
+        using PEReader peReader = new(stream);
+        Metadata.MetadataReader reader = Metadata.PEReaderExtensions.GetMetadataReader(peReader);
+        string assemblyName = reader.GetAssemblyDefinition().GetAssemblyName().FullName;
+        string[] expectedTypeNames = reader.GetAssemblyDefinition().GetCustomAttributes()
+            .Select(handle => reader.GetCustomAttribute(handle))
+            .Where(attribute => reader.GetAttributeTypeName(attribute) is
+                "TestExtension.OneArgumentStartupAttribute" or "Microsoft.Azure.WebJobs.Hosting.WebJobsStartupAttribute")
+            .Select(attribute => (string)attribute.DecodeArguments().FixedArguments[0].Value!)
+            .Select(typeName => typeName.StartsWith("TestExtension.", StringComparison.Ordinal)
+                ? $"{typeName}, {assemblyName}"
+                : typeName)
+            .ToArray();
+
+        IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
+
+        references.Select(reference => reference.TypeName).Should().Equal(expectedTypeNames);
     }
 
     [Fact]

@@ -4,6 +4,7 @@
 using System.Reflection;
 using System.Reflection.Metadata;
 using NuGet.Common;
+using MetadataTypeName = System.Reflection.Metadata.TypeName;
 
 namespace Azure.Functions.Sdk;
 
@@ -130,7 +131,7 @@ public sealed partial class WebJobsReference
     // When a cross-assembly typeof was used, the serialized name already carries the assembly qualifier.
     private static string BuildAssemblyQualifiedName(string startupTypeName, string assemblyFullName)
     {
-        return startupTypeName.Contains(',')
+        return ParseTypeName(startupTypeName).AssemblyName is not null
             ? startupTypeName
             : Assembly.CreateQualifiedName(assemblyFullName, startupTypeName);
     }
@@ -160,13 +161,12 @@ public sealed partial class WebJobsReference
 
     private static string GetSimpleTypeName(string typeName)
     {
-        int comma = typeName.IndexOf(',');
-        if (comma >= 0)
-        {
-            typeName = typeName[..comma];
-        }
+        return ParseTypeName(typeName).Name;
+    }
 
-        int separator = typeName.LastIndexOfAny(['.', '+']);
-        return separator >= 0 ? typeName[(separator + 1)..] : typeName;
+    private static MetadataTypeName ParseTypeName(string typeName)
+    {
+        // Bound parsing by the input length rather than the default limit of 20 type nodes.
+        return MetadataTypeName.Parse(typeName.AsSpan(), new() { MaxNodes = typeName.Length });
     }
 }

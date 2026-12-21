@@ -13,4 +13,23 @@ namespace TestExtension
         {
         }
     }
+
+    public class GenericStartupBaseAttribute<T> : WebJobsStartupAttribute
+    {
+        public GenericStartupBaseAttribute(Type startupType)
+            : base(startupType)
+        {
+        }
+    }
+
+    public class StartupAttributeContainer
+    {
+        public class NestedStartupAttribute : WebJobsStartupAttribute
+        {
+            public NestedStartupAttribute(Type startupType)
+                : base(startupType)
+            {
+            }
+        }
+    }
 }

@@ -126,6 +126,90 @@ public class WriteExtensionMetadataTests
         using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
+    [Fact]
+    public void ResolvesForwardedStartupAttributesFromOtherExtensionReferences()
+    {
+        using TempDirectory directory = new();
+        string consumerDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "consumer")).FullName;
+        string facadeDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "facade")).FullName;
+        string destinationDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "destination")).FullName;
+        string assemblyPath = CopyExtension("TestExtension.ForwardedStartup", consumerDirectory);
+        string facadePath = CopyExtension(
+            "TestExtension.StartupAttributes.Forwarder", facadeDirectory, "TestExtension.StartupAttributes");
+        string destinationPath = CopyExtension("TestExtension.MovedStartupAttributes", destinationDirectory);
+        TaskItem facade = new(facadePath);
+        TaskItem destination = new(destinationPath);
+        facade.SetMetadata("NuGetPackageId", "Microsoft.Extensions.StartupFacade");
+        destination.SetMetadata("NuGetPackageId", "Microsoft.Extensions.StartupDestination");
+        string outputPath = Path.Combine(directory.Path, "extensions.json");
+        using WriteExtensionMetadata task = new()
+        {
+            OutputPath = outputPath,
+            ExtensionReferences = [new TaskItem(assemblyPath), facade, destination],
+            BuildEngine = Mock.Of<IBuildEngine>(),
+        };
+
+        task.Execute().Should().BeTrue();
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllText(outputPath));
+        JsonElement[] startups = metadata.RootElement.GetProperty("extensions").EnumerateArray().ToArray();
+        startups.Select(startup => startup.GetProperty("name").GetString()).Should().BeEquivalentTo(
+            "ForwardedStartup", "NestedForwardedStartup");
+        startups.Select(startup => startup.GetProperty("typeName").GetString()!.Split(',')[0]).Should().BeEquivalentTo(
+            "TestExtension.ForwardedStartup", "TestExtension.NestedForwardedStartup");
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream facadeFile = File.Open(facadePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream destinationFile = File.Open(destinationPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolvesConstructedGenericBaseFromOtherExtensionReference(bool forwarded)
+    {
+        using TempDirectory directory = new();
+        string consumerDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "consumer")).FullName;
+        string dependencyDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "dependency")).FullName;
+        string assemblyPath = CopyExtension("TestExtension.GenericStartup", consumerDirectory);
+        string dependencyPath = forwarded
+            ? CopyExtension("TestExtension.StartupAttributes.Forwarder", dependencyDirectory, "TestExtension.StartupAttributes")
+            : CopyExtension("TestExtension.StartupAttributes", dependencyDirectory);
+        TaskItem dependency = new(dependencyPath);
+        dependency.SetMetadata("NuGetPackageId", "Microsoft.Extensions.StartupAttributes");
+        List<ITaskItem> references = [new TaskItem(assemblyPath), dependency];
+        string? destinationPath = null;
+        if (forwarded)
+        {
+            string destinationDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "destination")).FullName;
+            destinationPath = CopyExtension("TestExtension.MovedStartupAttributes", destinationDirectory);
+            TaskItem destination = new(destinationPath);
+            destination.SetMetadata("NuGetPackageId", "Microsoft.Extensions.StartupDestination");
+            references.Add(destination);
+        }
+
+        string outputPath = Path.Combine(directory.Path, "extensions.json");
+        using WriteExtensionMetadata task = new()
+        {
+            OutputPath = outputPath,
+            ExtensionReferences = [.. references],
+            BuildEngine = Mock.Of<IBuildEngine>(),
+        };
+
+        task.Execute().Should().BeTrue();
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllText(outputPath));
+        JsonElement[] startups = metadata.RootElement.GetProperty("extensions").EnumerateArray().ToArray();
+        startups.Select(startup => startup.GetProperty("name").GetString()).Should().BeEquivalentTo(
+            "LocalGenericStartup", "ExternalGenericStartup");
+        startups.Select(startup => startup.GetProperty("typeName").GetString()!.Split(',')[0]).Should().BeEquivalentTo(
+            "TestExtension.LocalGenericStartup", "TestExtension.ExternalGenericStartup");
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream? destinationFile = destinationPath is not null
+            ? File.Open(destinationPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
+            : null;
+    }
+
     private void ValidateExtensionJson(params WebJobsPackage[] expectedPackages)
     {
         _fileSystem.FileExists(ExtensionJsonPath).Should().BeTrue("extensions.json should exist.");

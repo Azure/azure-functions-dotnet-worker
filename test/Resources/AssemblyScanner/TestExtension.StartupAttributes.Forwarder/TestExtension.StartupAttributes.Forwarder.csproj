@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>TestExtension.StartupAttributes</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../TestExtension.MovedStartupAttributes/TestExtension.MovedStartupAttributes.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -21,6 +21,7 @@ internal static class ReflectionExtensions
             {
                 HandleKind.TypeReference => reader.GetTypeFullName((TypeReferenceHandle)handle),
                 HandleKind.TypeDefinition => reader.GetTypeFullName((TypeDefinitionHandle)handle),
+                HandleKind.ExportedType => reader.GetTypeFullName((ExportedTypeHandle)handle),
                 _ => null,
             };
         }
@@ -39,6 +40,14 @@ internal static class ReflectionExtensions
             TypeReference type = reader.GetTypeReference(handle);
             return type.ResolutionScope.Kind == HandleKind.TypeReference
                 ? $"{reader.GetTypeFullName((TypeReferenceHandle)type.ResolutionScope)}+{reader.GetString(type.Name)}"
+                : Combine(reader.GetString(type.Namespace), reader.GetString(type.Name));
+        }
+
+        public string GetTypeFullName(ExportedTypeHandle handle)
+        {
+            ExportedType type = reader.GetExportedType(handle);
+            return type.Implementation.Kind == HandleKind.ExportedType
+                ? $"{reader.GetTypeFullName((ExportedTypeHandle)type.Implementation)}+{reader.GetString(type.Name)}"
                 : Combine(reader.GetString(type.Namespace), reader.GetString(type.Name));
         }
 
@@ -86,6 +95,21 @@ internal static class ReflectionExtensions
         Guid moduleId = reader.GetGuid(reader.GetModuleDefinition().Mvid);
         while (!typeHandle.IsNil && visitedTypes.Add((moduleId, typeHandle)))
         {
+            if (typeHandle.Kind == HandleKind.TypeSpecification)
+            {
+                TypeSpecification type = reader.GetTypeSpecification((TypeSpecificationHandle)typeHandle);
+                BlobReader signature = reader.GetBlobReader(type.Signature);
+                if (signature.ReadSignatureTypeCode() != SignatureTypeCode.GenericTypeInstance
+                    || signature.ReadSignatureTypeCode() != SignatureTypeCode.TypeHandle)
+                {
+                    return false;
+                }
+
+                // Inheritance only depends on the generic definition, not its type arguments.
+                typeHandle = signature.ReadTypeHandle();
+                continue;
+            }
+
             string? fullName = reader.GetTypeFullName(typeHandle);
             if (fullName is not null && predicate(fullName))
             {
@@ -98,15 +122,33 @@ internal static class ReflectionExtensions
                 continue;
             }
 
-            if (typeHandle.Kind != HandleKind.TypeReference)
+            EntityHandle scope;
+            if (typeHandle.Kind == HandleKind.TypeReference)
+            {
+                scope = reader.GetTypeReference((TypeReferenceHandle)typeHandle).ResolutionScope;
+                while (scope.Kind == HandleKind.TypeReference)
+                {
+                    scope = reader.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
+                }
+            }
+            else if (typeHandle.Kind == HandleKind.ExportedType)
+            {
+                ExportedType forwardedType = reader.GetExportedType((ExportedTypeHandle)typeHandle);
+                while (forwardedType.Implementation.Kind == HandleKind.ExportedType)
+                {
+                    forwardedType = reader.GetExportedType((ExportedTypeHandle)forwardedType.Implementation);
+                }
+
+                if (!forwardedType.IsForwarder)
+                {
+                    return false;
+                }
+
+                scope = forwardedType.Implementation;
+            }
+            else
             {
                 return false;
-            }
-
-            EntityHandle scope = reader.GetTypeReference((TypeReferenceHandle)typeHandle).ResolutionScope;
-            while (scope.Kind == HandleKind.TypeReference)
-            {
-                scope = reader.GetTypeReference((TypeReferenceHandle)scope).ResolutionScope;
             }
 
             if (scope.Kind != HandleKind.AssemblyReference)
@@ -124,7 +166,7 @@ internal static class ReflectionExtensions
             using FileStream stream = File.OpenRead(dependencyPath);
             using PEReader peReader = new(stream);
             MetadataReader dependencyReader = peReader.GetMetadataReader();
-            TypeDefinitionHandle definition = FindTypeDefinition(dependencyReader, fullName);
+            EntityHandle definition = FindType(dependencyReader, fullName);
             return !definition.IsNil && TypeInheritsFrom(
                 dependencyReader, definition, predicate, Path.GetDirectoryName(dependencyPath)!,
                 searchDirectories, visitedTypes);
@@ -144,9 +186,17 @@ internal static class ReflectionExtensions
                 .FirstOrDefault(File.Exists);
     }
 
-    private static TypeDefinitionHandle FindTypeDefinition(MetadataReader reader, string? fullName)
+    private static EntityHandle FindType(MetadataReader reader, string? fullName)
     {
         foreach (TypeDefinitionHandle handle in reader.TypeDefinitions)
+        {
+            if (string.Equals(reader.GetTypeFullName(handle), fullName, StringComparison.Ordinal))
+            {
+                return handle;
+            }
+        }
+
+        foreach (ExportedTypeHandle handle in reader.ExportedTypes)
         {
             if (string.Equals(reader.GetTypeFullName(handle), fullName, StringComparison.Ordinal))
             {

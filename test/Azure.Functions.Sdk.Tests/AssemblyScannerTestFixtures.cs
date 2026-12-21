@@ -16,13 +16,13 @@ internal static class AssemblyScannerTestFixtures
     private static readonly string SampleExtensionsRoot = Path.GetFullPath(
         Path.Combine(TestOutputDirectory, "..", "..", "..", "..", "Resources", "AssemblyScanner"));
 
-    public static string ExtensionPath(string assemblyName) => Path.Combine(
-        SampleExtensionsRoot, assemblyName, "bin", Configuration, SampleTargetFramework, assemblyName + ".dll");
+    public static string ExtensionPath(string projectName, string? assemblyName = null) => Path.Combine(
+        SampleExtensionsRoot, projectName, "bin", Configuration, SampleTargetFramework, (assemblyName ?? projectName) + ".dll");
 
-    public static string CopyExtension(string assemblyName, string directory)
+    public static string CopyExtension(string projectName, string directory, string? assemblyName = null)
     {
-        string destination = Path.Combine(directory, assemblyName + ".dll");
-        File.Copy(ExtensionPath(assemblyName), destination);
+        string destination = Path.Combine(directory, (assemblyName ?? projectName) + ".dll");
+        File.Copy(ExtensionPath(projectName, assemblyName), destination);
         return destination;
     }
 

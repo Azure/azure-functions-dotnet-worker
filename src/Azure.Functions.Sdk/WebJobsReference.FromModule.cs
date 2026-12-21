@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
-using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
 using NuGet.Common;
@@ -12,7 +11,6 @@ public sealed partial class WebJobsReference
 {
     private const string ExtensionsBinaryDirectoryPath = $@"./{Constants.ExtensionsOutputFolder}";
     private const string FunctionsStartupAttributeType = "Microsoft.Azure.Functions.Extensions.DependencyInjection.FunctionsStartupAttribute";
-    private const string StringType = nameof(PrimitiveTypeCode.String);
     private const string TypeType = "System.Type";
     private const string WebJobsStartupAttributeType = "Microsoft.Azure.WebJobs.Hosting.WebJobsStartupAttribute";
 
@@ -58,21 +56,45 @@ public sealed partial class WebJobsReference
         MetadataReader reader,
         CustomAttribute attribute)
     {
-        ImmutableArray<CustomAttributeTypedArgument<string>> arguments =
-            attribute.DecodeArguments().FixedArguments;
-        if (arguments.Length == 1
-            && string.Equals(arguments[0].Type, TypeType, StringComparison.Ordinal))
+        int parameterCount = GetStartupParameterCount(reader, attribute);
+        BlobReader value = reader.GetBlobReader(attribute.Value);
+        if (value.ReadUInt16() != 1)
         {
-            string startupType = (string)arguments[0].Value!;
-            return (startupType, GetSimpleTypeName(startupType));
+            throw new BadImageFormatException("Invalid startup attribute prolog.");
         }
 
-        if (arguments.Length == 2
-            && string.Equals(arguments[0].Type, TypeType, StringComparison.Ordinal)
-            && string.Equals(arguments[1].Type, StringType, StringComparison.Ordinal))
+        // Only the fixed Type/string arguments contribute to startup metadata. Named arguments
+        // may contain enums whose definitions are unavailable and must not be decoded.
+        string startupType = value.ReadSerializedString()!;
+        return parameterCount == 1
+            ? (startupType, GetSimpleTypeName(startupType))
+            : (startupType, GetName(value.ReadSerializedString()!, startupType));
+    }
+
+    private static int GetStartupParameterCount(MetadataReader reader, CustomAttribute attribute)
+    {
+        BlobHandle signatureHandle = attribute.Constructor.Kind switch
         {
-            string startupType = (string)arguments[0].Value!;
-            return (startupType, GetName((string)arguments[1].Value!, startupType));
+            HandleKind.MethodDefinition =>
+                reader.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).Signature,
+            HandleKind.MemberReference =>
+                reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Signature,
+            _ => throw new BadImageFormatException("Invalid startup attribute constructor."),
+        };
+        BlobReader signature = reader.GetBlobReader(signatureHandle);
+        SignatureHeader header = signature.ReadSignatureHeader();
+        if (header.Kind == SignatureKind.Method && !header.IsGeneric)
+        {
+            int parameterCount = signature.ReadCompressedInteger();
+            if (parameterCount is 1 or 2
+                && signature.ReadSignatureTypeCode() == SignatureTypeCode.Void
+                && signature.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle
+                && string.Equals(reader.GetTypeFullName(signature.ReadTypeHandle()), TypeType, StringComparison.Ordinal)
+                && (parameterCount == 1 || signature.ReadSignatureTypeCode() == SignatureTypeCode.String)
+                && signature.RemainingBytes == 0)
+            {
+                return parameterCount;
+            }
         }
 
         throw new InvalidOperationException(

@@ -35,6 +35,115 @@ public class FunctionsAssemblyScannerStartupTests
     }
 
     [Fact]
+    public void GetWebJobsReferences_LocalConstructedGenericBase_IsDiscovered()
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = CopyExtension("TestExtension.GenericStartup", directory.Path);
+
+        WebJobsReference reference = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath).Should().ContainSingle().Subject;
+
+        reference.Name.Should().Be("LocalGenericStartup");
+        reference.TypeName.Should().StartWith("TestExtension.LocalGenericStartup, TestExtension.GenericStartup");
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_CyclicGenericBase_ReleasesAssembly()
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = Path.Combine(directory.Path, "TestExtension.GenericStartup.dll");
+        using (AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(ExtensionPath("TestExtension.GenericStartup")))
+        {
+            TypeDefinition baseAttribute = assembly.MainModule.Types.Single(
+                type => type.Name == "LocalStartupBaseAttribute`1");
+            GenericInstanceType cyclicBase = new(baseAttribute);
+            cyclicBase.GenericArguments.Add(assembly.MainModule.TypeSystem.String);
+            baseAttribute.BaseType = cyclicBase;
+            assembly.Write(assemblyPath);
+        }
+
+        FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath).Should().BeEmpty();
+
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_IgnoresUnusedEnumNamedArguments()
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = CopyExtension("TestExtension.NamedArguments", directory.Path);
+
+        IReadOnlyList<WebJobsReference> references = FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
+
+        references.Select(reference => reference.Name).Should().BeEquivalentTo(
+            "PropertyStartup", "FieldStartup", "Explicit", "Default");
+        references.Select(reference => reference.TypeName.Split(',')[0]).Should().BeEquivalentTo(
+            "TestExtension.PropertyStartup", "TestExtension.FieldStartup",
+            "TestExtension.NamedStartup", "TestExtension.DefaultStartup");
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_MissingForwardedDestination_ReleasesAssemblies()
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = CopyExtension("TestExtension.ForwardedStartup", directory.Path);
+        string facadePath = CopyExtension(
+            "TestExtension.StartupAttributes.Forwarder", directory.Path, "TestExtension.StartupAttributes");
+
+        FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath).Should().BeEmpty();
+
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream facadeFile = File.Open(facadePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Fact]
+    public void GetWebJobsReferences_CyclicForwarders_ReleasesAssemblies()
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = CopyExtension("TestExtension.ExternalStartup", directory.Path);
+        string firstPath = Path.Combine(directory.Path, "TestExtension.StartupAttributes.dll");
+        string secondPath = Path.Combine(directory.Path, "CyclicAttributes.dll");
+        CreateCyclicForwarderAssembly(firstPath, "TestExtension.StartupAttributes", "CyclicAttributes");
+        CreateCyclicForwarderAssembly(secondPath, "CyclicAttributes", "TestExtension.StartupAttributes");
+
+        FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath).Should().BeEmpty();
+
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream firstFile = File.Open(firstPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream secondFile = File.Open(secondPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetWebJobsReferences_InvalidFixedArgumentBlob_ReleasesForwardedAssemblies(bool truncated)
+    {
+        using TempDirectory directory = new();
+        string assemblyPath = Path.Combine(directory.Path, "TestExtension.ExternalStartup.dll");
+        using (AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(ExtensionPath("TestExtension.ExternalStartup")))
+        {
+            CustomAttribute attribute = assembly.CustomAttributes.Single(
+                candidate => candidate.AttributeType.FullName == "TestExtension.ExternalStartupAttribute");
+            int index = assembly.CustomAttributes.IndexOf(attribute);
+            assembly.CustomAttributes[index] = new CustomAttribute(
+                attribute.Constructor, truncated ? [1, 0] : [0, 0]);
+            assembly.Write(assemblyPath);
+        }
+
+        string facadePath = CopyExtension(
+            "TestExtension.StartupAttributes.Forwarder", directory.Path, "TestExtension.StartupAttributes");
+        string destinationPath = CopyExtension("TestExtension.MovedStartupAttributes", directory.Path);
+
+        Action scan = () => FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
+        scan.Should().Throw<BadImageFormatException>();
+
+        using FileStream assemblyFile = File.Open(assemblyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream facadeFile = File.Open(facadePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using FileStream destinationFile = File.Open(destinationPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Fact]
     public void GetWebJobsReferences_ReleasesAssemblyAndResolvedDependencies()
     {
         using TempDirectory directory = new();
@@ -49,13 +158,16 @@ public class FunctionsAssemblyScannerStartupTests
         }
     }
 
-    [Fact]
-    public void GetWebJobsReferences_ReleasesAssemblyAndResolvedDependencies_WhenConstructorIsInvalid()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetWebJobsReferences_ReleasesAssemblyAndResolvedDependencies_WhenConstructorIsInvalid(
+        bool hasUnsupportedParameter)
     {
         using TempDirectory directory = new();
         string assemblyPath = Path.Combine(directory.Path, "Consumer.dll");
         string dependencyPath = Path.Combine(directory.Path, "CustomAttributes.dll");
-        CreateInvalidStartupConsumerAssembly(assemblyPath, dependencyPath);
+        CreateInvalidStartupConsumerAssembly(assemblyPath, dependencyPath, hasUnsupportedParameter);
 
         Action scan = () => FunctionsAssemblyScanner.GetWebJobsReferences(assemblyPath);
         scan.Should().Throw<InvalidOperationException>();
@@ -64,7 +176,23 @@ public class FunctionsAssemblyScannerStartupTests
         using FileStream dependencyFile = File.Open(dependencyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
-    private static void CreateInvalidStartupConsumerAssembly(string assemblyPath, string dependencyPath)
+    private static void CreateCyclicForwarderAssembly(string assemblyPath, string assemblyName, string destinationName)
+    {
+        using AssemblyDefinition assembly = AssemblyDefinition.CreateAssembly(
+            new AssemblyNameDefinition(assemblyName, new Version(1, 0)), assemblyName, ModuleKind.Dll);
+        ModuleDefinition module = assembly.MainModule;
+        AssemblyNameReference destination = new(destinationName, new Version(1, 0));
+        module.AssemblyReferences.Add(destination);
+        module.ExportedTypes.Add(new ExportedType("TestExtension", "ExternalStartupAttribute", module, destination)
+        {
+            IsPublic = true,
+            IsForwarder = true,
+        });
+        assembly.Write(assemblyPath);
+    }
+
+    private static void CreateInvalidStartupConsumerAssembly(
+        string assemblyPath, string dependencyPath, bool hasUnsupportedParameter)
     {
         using AssemblyDefinition dependency = AssemblyDefinition.CreateAssembly(
             new AssemblyNameDefinition("CustomAttributes", new Version(1, 0)),
@@ -85,12 +213,17 @@ public class FunctionsAssemblyScannerStartupTests
         using AssemblyDefinition assembly = AssemblyDefinition.CreateAssembly(
             new AssemblyNameDefinition("Consumer", new Version(1, 0)), "Consumer", ModuleKind.Dll);
         ModuleDefinition module = assembly.MainModule;
-        // The nonexistent parameterless constructor cannot be expressed by a valid C# fixture.
+        // These nonexistent constructors cannot be expressed by a valid C# fixture.
         MethodReference constructor = new(".ctor", module.TypeSystem.Void, module.ImportReference(derivedAttribute))
         {
             HasThis = true,
         };
         CustomAttribute attribute = new(constructor);
+        if (hasUnsupportedParameter)
+        {
+            constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
+            attribute.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, "NotAType"));
+        }
 
         assembly.CustomAttributes.Add(attribute);
         assembly.Write(assemblyPath);

@@ -4,10 +4,6 @@
 - My change description (#PR/#issue)
 -->
 
-### Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore <version>
+### Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore 2.1.2-preview.1
 
-- Fix response cookie duplication in ASP.NET Core integration by giving `IHeaderDictionary` indexer setters replace semantics, including removing the header when assigned `StringValues.Empty` (#3353)
-
-### Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore.Analyzers  <version>
-
-- <entry>
+- Fall back to `AppContext.BaseDirectory` for function metadata and HTTP route configuration when `FUNCTIONS_APPLICATION_DIRECTORY` is unset or whitespace. (#3532)

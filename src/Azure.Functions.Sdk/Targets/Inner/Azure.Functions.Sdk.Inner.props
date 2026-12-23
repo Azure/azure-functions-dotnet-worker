@@ -15,12 +15,20 @@ WARNING:  DO NOT MODIFY this file unless you are knowledgeable about MSBuild and
     <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
     <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
     <ImportDirectoryPackagesProps>false</ImportDirectoryPackagesProps>
-    <TargetFramework>net8.0</TargetFramework>
+    <Configuration Condition="'$(Configuration)' == ''">release</Configuration>
     <AssemblyName>Microsoft.Azure.Functions.Worker.Extensions</AssemblyName>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.props" />
+
+  <!-- The inner TFM must be supported by the selected .NET SDK and no newer than the Functions host. -->
+  <PropertyGroup>
+    <_AzureFunctionsExtensionTargetFramework>net$(NETCoreAppMaximumVersion)</_AzureFunctionsExtensionTargetFramework>
+    <_AzureFunctionsExtensionTargetFramework Condition="$([MSBuild]::VersionGreaterThan('$(NETCoreAppMaximumVersion)', '10.0'))">net10.0</_AzureFunctionsExtensionTargetFramework>
+    <TargetFramework>$(_AzureFunctionsExtensionTargetFramework)</TargetFramework>
+  </PropertyGroup>
+
   <Import Project="$(MSBuildThisFileDirectory)Azure.Functions.Sdk.Inner.RuntimePackages.props" />
 
   <ItemGroup>

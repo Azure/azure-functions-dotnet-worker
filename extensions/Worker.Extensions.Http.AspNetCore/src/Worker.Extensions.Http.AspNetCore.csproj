@@ -6,11 +6,16 @@
     <Description>ASP.NET Core extensions for .NET isolated functions</Description>
 
     <!--Version information-->
-    <VersionPrefix>2.1.0</VersionPrefix>
+    <VersionPrefix>2.1.2</VersionPrefix>
+    <VersionSuffix>-preview.1</VersionSuffix>
     <TargetFrameworks>net6.0;net8.0</TargetFrameworks>
   </PropertyGroup>
 
   <Import Project="..\..\..\build\Extensions.props" />
+
+  <ItemGroup>
+    <Compile Include="..\..\..\src\Shared\ApplicationDirectory.cs" Link="Shared\ApplicationDirectory.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

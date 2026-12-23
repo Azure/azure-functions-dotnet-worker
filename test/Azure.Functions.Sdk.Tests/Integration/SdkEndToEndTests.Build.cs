@@ -312,6 +312,27 @@ public partial class SdkEndToEndTests
     }
 
     [Fact]
+    public void Build_MissingWorkerPackage_Warning()
+    {
+        // Arrange - a project without any worker package reference. A trivial entry point is
+        // provided so the build has something to compile; the worker package is intentionally
+        // absent to trigger the post-restore validation.
+        ProjectCreator project = ProjectCreator.Templates.AzureFunctionsProject(
+            GetTempCsproj(), targetFramework: "net8.0", includeWorkerPackage: false)
+            .Property("AssemblyName", "MyFunctionApp")
+            .WriteSourceFile("Program.cs", Resources.Program_Minimal_cs);
+
+        // Act
+        BuildOutput output = project.Build(restore: true);
+
+        // Assert - build succeeds, but the SDK warns that no worker package was found after restore.
+        output.Should().BeSuccessful();
+        output.WarningEvents.Should().Contain(x => x.Code == LogMessage.Warning_WorkerPackageNotReferenced.Code)
+            .Which.Should().BeSdkMessage(LogMessage.Warning_WorkerPackageNotReferenced)
+            .And.HaveSender("ResolveWorkerPackageReference");
+    }
+
+    [Fact]
     public void Build_FunctionsEnableWorkerIndexing_Deprecated_Warning()
     {
         // Arrange

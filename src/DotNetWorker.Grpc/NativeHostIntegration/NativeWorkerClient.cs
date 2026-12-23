@@ -1,4 +1,4 @@
-﻿// Copyright (c) .NET Foundation. All rights reserved.
+// Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System;
@@ -26,6 +26,15 @@ namespace Microsoft.Azure.Functions.Worker.Grpc.NativeHostIntegration
             _outputChannelWriter = outputChannel.Channel.Writer;
         }
 
+        public bool SupportsExtensionPayload => false;
+
+        public CancellationToken ConnectionClosed => CancellationToken.None;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public ValueTask SendPayloadMessageAsync(StreamingMessage message, CancellationToken cancellationToken)
+            => throw new NotSupportedException("The native worker transport does not report gRPC write completion.");
+
         public Task StartAsync(CancellationToken cancellationToken)
         {
             Start();
@@ -43,15 +52,15 @@ namespace Microsoft.Azure.Functions.Worker.Grpc.NativeHostIntegration
 
         private async Task ProcessInbound()
         {
-            await foreach (StreamingMessage msg in _inbound.Reader.ReadAllAsync())
+            await foreach (StreamingMessage msg in _inbound.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                await _messageProcessor.ProcessMessageAsync(msg);
+                await _messageProcessor.ProcessMessageAsync(msg).ConfigureAwait(false);
             }
         }
 
         private async Task ProcessOutbound()
         {
-            await foreach (StreamingMessage msg in _outputChannelReader.ReadAllAsync())
+            await foreach (StreamingMessage msg in _outputChannelReader.ReadAllAsync().ConfigureAwait(false))
             {
                 NativeMethods.SendStreamingMessage(msg);
             }

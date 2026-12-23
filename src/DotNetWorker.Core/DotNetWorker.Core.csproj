@@ -9,11 +9,16 @@
     <RootNamespace>Microsoft.Azure.Functions.Worker.Core</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <MajorProductVersion>2</MajorProductVersion>
-    <MinorProductVersion>52</MinorProductVersion>
+    <MinorProductVersion>53</MinorProductVersion>
     <PatchProductVersion>0</PatchProductVersion>
+    <VersionSuffix>-preview.1</VersionSuffix>
   </PropertyGroup>
 
   <Import Project="..\..\build\Common.props" />
+
+  <ItemGroup>
+    <Compile Include="..\Shared\ApplicationDirectory.cs" Link="Shared\ApplicationDirectory.cs" />
+  </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' != 'netstandard2.0'">
     <Compile Remove="Context\Features\IDictionaryExtensions.cs" />

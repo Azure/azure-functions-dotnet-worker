@@ -1,4 +1,4 @@
-﻿// Copyright (c) .NET Foundation. All rights reserved.
+// Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System;
@@ -13,6 +13,7 @@ using Microsoft.Azure.Functions.Tests;
 using Microsoft.Azure.Functions.Worker.Context.Features;
 using Microsoft.Azure.Functions.Worker.Core.FunctionMetadata;
 using Microsoft.Azure.Functions.Worker.Grpc;
+using Microsoft.Azure.Functions.Worker.Core.Configuration;
 using Microsoft.Azure.Functions.Worker.Grpc.Messages;
 using Microsoft.Azure.Functions.Worker.Handlers;
 using Microsoft.Azure.Functions.Worker.Invocation;
@@ -21,6 +22,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Xunit;
@@ -170,10 +172,12 @@ namespace Microsoft.Azure.Functions.Worker.Tests
             Assert.Equal(expectedFramework, result);
         }
 
+        private static HostConfigurationSnapshotProvider NewHostConfigurationProvider() => new(new PhysicalHostConfigurationFileSystem());
+
         [Fact]
         public void InitRequest_ReturnsExpectedMetadata()
         {
-            var response = GrpcWorker.WorkerInitRequestHandler(new(), new WorkerOptions());
+            var response = GrpcWorker.WorkerInitRequestHandler(new(), new WorkerOptions(), NewHostConfigurationProvider());
             string grpcWorkerVersion = typeof(GrpcWorker).Assembly.GetName().Version?.ToString();
             var runtimeName = new Regex(@"^(\D*)+(?!\S)").Match(RuntimeInformation.FrameworkDescription).Value;
 
@@ -200,11 +204,12 @@ namespace Microsoft.Azure.Functions.Worker.Tests
             string expectedCapabilityValue = null)
         {
             var workerOptions = new WorkerOptions();
+            workerOptions.Capabilities[WorkerCapabilities.ExtensionPayload] = "1";
 
             // Update boolean property values of workerOption based on test input parameters.
             workerOptions.GetType().GetProperty(booleanPropertyName)?.SetValue(workerOptions, booleanPropertyValue);
 
-            var response = GrpcWorker.WorkerInitRequestHandler(new(), workerOptions);
+            var response = GrpcWorker.WorkerInitRequestHandler(new(), workerOptions, NewHostConfigurationProvider());
 
             IDictionary<string, string> capabilitiesDict = response.Capabilities;
             Assert.Same(bool.TrueString, capabilitiesDict["RpcHttpBodyOnly"]);
@@ -215,6 +220,7 @@ namespace Microsoft.Azure.Functions.Worker.Tests
             Assert.Same(bool.TrueString, capabilitiesDict["WorkerStatus"]);
             Assert.Same(bool.TrueString, capabilitiesDict["HandlesWorkerTerminateMessage"]);
             Assert.Same(bool.TrueString, capabilitiesDict["HandlesInvocationCancelMessage"]);
+            Assert.Equal("1", capabilitiesDict["ExtensionPayload"]);
 
             if (shouldCapabilityPresent)
             {
@@ -238,7 +244,7 @@ namespace Microsoft.Azure.Functions.Worker.Tests
                 }).Build();
 
             var workerOptions = host.Services.GetService<IOptions<WorkerOptions>>().Value;
-            var response = GrpcWorker.WorkerInitRequestHandler(new(), workerOptions);
+            var response = GrpcWorker.WorkerInitRequestHandler(new(), workerOptions, NewHostConfigurationProvider());
 
             void AssertKeyAndValue(KeyValuePair<string, string> kvp, string expectedKey, string expectedValue)
             {
@@ -303,7 +309,7 @@ namespace Microsoft.Azure.Functions.Worker.Tests
             clientMock.Setup(c => c.SendMessageAsync(It.IsAny<StreamingMessage>()))
                 .Returns(ValueTask.CompletedTask);
 
-            clientFactoryMock.Setup(f=>f.CreateClient(It.IsAny<IMessageProcessor>()))
+            clientFactoryMock.Setup(f => f.CreateClient(It.IsAny<IMessageProcessor>()))
                 .Returns(clientMock.Object);
 
             var worker = new GrpcWorker(_mockApplication.Object,
@@ -312,7 +318,10 @@ namespace Microsoft.Azure.Functions.Worker.Tests
                                         new OptionsWrapper<WorkerOptions>(new WorkerOptions()),
                                         metadataManager.Object,
                                         new ApplicationLifetime(TestLogger<ApplicationLifetime>.Create()),
-                                        invocationHandlerMock.Object);
+                                        invocationHandlerMock.Object,
+                                        NewHostConfigurationProvider(),
+                                        Mock.Of<IExtensionPayloadHandler>(),
+                                        NullLogger<GrpcWorker>.Instance);
 
             await worker.StartAsync(CancellationToken.None);
 

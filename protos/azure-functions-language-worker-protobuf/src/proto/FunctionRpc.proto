@@ -92,7 +92,37 @@ message StreamingMessage {
     
     // Worker responds after warming up with the warmup result
     WorkerWarmupResponse worker_warmup_response = 34;
-    
+
+    // Host explicitly requests a ZIP from a worker advertising ExtensionPayload="1".
+    ExtensionPayloadRequest extension_payload_request = 37;
+    // Worker sends ordered ZIP chunks followed by one terminal result while connected.
+    ExtensionPayloadResponse extension_payload_response = 38;
+  }
+}
+
+// All messages for one extension transfer use the same StreamingMessage.request_id.
+// Paths are worker-local and are never supplied by the host.
+// The capability advertises support, not an instruction to send. The host acquires
+// its first accepted source and reuses it for later worker links without requesting
+// or comparing another payload. Workers send no ZIP without an explicit request.
+message ExtensionPayloadRequest {
+}
+
+// The ZIP contains worker-filtered root extensions.json and .azurefunctions assets.
+// The producer excludes its Host-only worker bootstrap and its startup entry.
+// Limits: 256 MiB ZIP, 1 GiB expanded, 1 MiB manifest input/output, and 10000 filesystem entries
+// including implicit directories. Paths have at most 32 segments. The archive has
+// no comment or ZIP64 end records.
+// Chunks are nonempty and contain at most 65536 bytes; offset is the number of ZIP
+// bytes preceding this message. A terminal result carries the final byte count in
+// offset. Success is required before the host may use the completed archive.
+// Connection loss or worker shutdown cancels the transfer and removes its temporary
+// archive; a terminal result is not required on a closed or shutting-down connection.
+message ExtensionPayloadResponse {
+  uint64 offset = 1;
+  oneof content {
+    bytes chunk = 2;
+    StatusResult result = 3;
   }
 }
 
@@ -113,6 +143,8 @@ message WorkerInitRequest {
   string host_version = 1;
 
   // A map of host supported features/capabilities
+  // Compute/BYOC hosts always set capabilities["HostConfiguration"] = "1".
+  // Regular hosts use file-based loading and omit this capability.
   map<string, string> capabilities = 2;
 
   // inform worker of supported categories and their levels
@@ -140,6 +172,46 @@ message WorkerInitResponse {
 
   // Worker metadata captured for telemetry purposes
   WorkerMetadata worker_metadata = 4;
+
+  // Supporting workers capture and attach only for HostConfiguration = "1".
+  // Otherwise omit this field without obtaining or preparing configuration.
+  // Absence means unsupported/not delivered, not a Missing outcome.
+  // The compute host uses file-based loading if the first admitted worker omits this.
+  HostConfiguration host_configuration = 6;
+}
+
+// Immutable Host Configuration JSON snapshot; the worker may generate it in memory.
+// Capture once per process/app generation on the first HostConfiguration = "1" request;
+// replay on same-generation requested retries.
+// Configuration acceptance is separate from WorkerInitResponse.result.
+// The host validates delivery before startup; the first successfully admitted worker
+// fixes snapshot/defaults or file-based loading across later links and child-host restarts.
+// Rejected/canceled candidates select nothing; later envelopes are validated, not adopted.
+// Cross-worker comparison is outside this delivery contract.
+message HostConfiguration {
+  enum Status {
+    Unspecified = 0;
+    Available = 1;
+    // Delivery is supported, but no configuration is available; allows existing defaults.
+    Missing = 2;
+    // The worker could not obtain, generate, or convert the configuration.
+    Error = 3;
+    TooLarge = 4;
+  }
+
+  // Unspecified and unrecognized values are not valid delivery outcomes.
+  // Error, TooLarge, and invalid deliveries fail acceptance, never trigger fallback.
+  Status status = 1;
+
+  // Strict UTF-8 JSON without a BOM; at most 65,536 transmitted bytes after worker conversion.
+  // Non-Available outcomes must have empty content; empty Available content is invalid JSON.
+  // Workers bound acquisition/conversion and measure the final transmitted UTF-8 payload.
+  // The host independently validates UTF-8, JSON, and this payload cap.
+  // Delivered settings require no file-schema version header.
+  // This payload cap is separate from gRPC message-size and process-memory budgets.
+  // Proxies forward opaquely; the host owns settings validation.
+  // Never put content, arbitrary configuration values, or path-bearing errors in telemetry.
+  bytes content = 2;
 }
 
 message WorkerMetadata {

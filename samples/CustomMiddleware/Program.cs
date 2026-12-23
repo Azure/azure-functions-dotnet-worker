@@ -20,6 +20,9 @@ namespace CustomMiddleware
 
                     workerApplication.UseMiddleware<MyCustomMiddleware>();
 
+                    workerApplication.UseWhen<ServiceBusMessageMiddleware>(context =>
+                        context.FunctionDefinition.InputBindings.Values.Any(b => b.Type == "serviceBusTrigger"));
+
                     workerApplication.UseWhen<StampHttpHeaderMiddleware>((context) =>
                     {
                         // We want to use this middleware only for http trigger invocations.

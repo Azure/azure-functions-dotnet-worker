@@ -10,7 +10,7 @@ using Microsoft.Build.Framework;
 
 namespace Azure.Functions.Sdk.Tasks.Publish;
 
-public sealed class ZipDeploy(IFileSystem fileSystem, DeploymentClient? client = null)
+public sealed class FuncZipDeploy(IFileSystem fileSystem, DeploymentClient? client = null)
     : Microsoft.Build.Utilities.Task, ICancelableTask, IDisposable
 {
     internal static readonly ProductInfoHeaderValue SdkUserAgentHeader = new(
@@ -27,7 +27,7 @@ public sealed class ZipDeploy(IFileSystem fileSystem, DeploymentClient? client =
 
     private HttpClient? _httpClient; // tracked for disposal, if created by this class.
 
-    public ZipDeploy()
+    public FuncZipDeploy()
         : this(new FileSystem())
     {
     }
@@ -96,10 +96,9 @@ public sealed class ZipDeploy(IFileSystem fileSystem, DeploymentClient? client =
     private async Task<bool> DeployAsync(DeploymentClient client, CancellationToken cancellation)
     {
         Log.LogMessageFromResources(
-            MessageImportance.High, nameof(Strings.Deploy_BeginPublish), ZipContentsPath, PublishUrl);
+            MessageImportance.High, nameof(Strings.Deploy_BeginPublish), ZipContentsPath, PublishUrl.ToLogSafeString());
 
-        using FileSystemStream content = _fileSystem.File.OpenRead(ZipContentsPath);
-        ZipDeployRequest request = new(DeploymentUsername, DeploymentPassword, content)
+        ZipDeployRequest request = new(DeploymentUsername, DeploymentPassword, _fileSystem.FileInfo.New(ZipContentsPath))
         {
             UseBlobContainer = UseBlobContainerDeploy,
         };
@@ -110,19 +109,19 @@ public sealed class ZipDeploy(IFileSystem fileSystem, DeploymentClient? client =
             DeployStatus state = await client.ZipDeployAsync(request, cancellation);
             if (state is DeployStatus.Success or DeployStatus.PartialSuccess)
             {
-                Log.LogMessageFromResources(nameof(Strings.Deploy_CompletedSuccess), ZipContentsPath, uri, state);
+                Log.LogMessageFromResources(nameof(Strings.Deploy_CompletedSuccess), ZipContentsPath, uri.ToLogSafeString(), state);
                 return true;
             }
             else
             {
-                Log.LogErrorFromResources(nameof(Strings.Deploy_CompletedFailure), ZipContentsPath, uri, state);
+                Log.LogErrorFromResources(nameof(Strings.Deploy_CompletedFailure), ZipContentsPath, uri.ToLogSafeString(), state);
                 return false;
             }
         }
         catch (DeploymentException ex)
         {
             Log.LogErrorFromResources(
-                nameof(Strings.Deploy_Failed), ex.Message, uri, ex.StatusCode, ex.DeployStatus);
+                nameof(Strings.Deploy_Failed), ex.Message, uri.ToLogSafeString(), ex.StatusCode, ex.DeployStatus);
             return false;
         }
     }
@@ -154,17 +153,16 @@ public sealed class ZipDeploy(IFileSystem fileSystem, DeploymentClient? client =
 
         if (!Uri.TryCreate(PublishUrl, UriKind.Absolute, out uri) || !IsHttp(uri))
         {
-            Log.LogErrorFromResources(nameof(Strings.Deploy_InvalidPublishUrl), PublishUrl);
+            Log.LogErrorFromResources(nameof(Strings.Deploy_InvalidPublishUrl), PublishUrl.ToLogSafeString());
             return false;
         }
 
         if (!AllowInsecureRemoteConnections && uri.Scheme == Uri.UriSchemeHttp)
         {
-            Log.LogErrorFromResources(nameof(Strings.Deploy_InsecurePublishUrl), PublishUrl);
+            Log.LogErrorFromResources(nameof(Strings.Deploy_InsecurePublishUrl), PublishUrl.ToLogSafeString());
             return false;
         }
 
         return true;
     }
 }
-

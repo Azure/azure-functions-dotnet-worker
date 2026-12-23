@@ -4,13 +4,8 @@
 - My change description (#PR/#issue)
 -->
 
-### Azure.Functions.Sdk <version>
+### Azure.Functions.Sdk 1.1.1
 
-- feat: emit `AZFW0110` warning when the deprecated `FunctionsEnableWorkerIndexing` property is set (#3395)
-- feat: improve implicit package reference behavior (#3409)
-  - now respects central package management
-  - no longer emits a warning when manually overriding
-  - update `Microsoft.Azure.Functions.Worker` to `2.52.0`
-- fix: re-generate worker.config.json on publish without build (#3408)
-- fix: Perform atomic write in WriteExtensionProject (#3407)
-- fix: avoid zip-file conflicts (#3406)
+- Fix Visual Studio zip deployments failing when the deployment endpoint returns an empty response. (#3539)
+- Prevented SDK build and publish tasks from leaving scanned assemblies, dependencies, or deployment zip files locked after use. (#3540, #3536)
+- Generated extension projects now declare the SDK package version, allowing direct builds to resolve the SDK and report AZFW0109 without requiring a `global.json` pin. (#3541)

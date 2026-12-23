@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Security.Claims;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -82,9 +81,9 @@ namespace Microsoft.Azure.Functions.Worker.SignalRService
         /// <summary>
         /// Refreshes auth expiration and optional claims for an active connection, then returns a refreshed service access token.
         /// </summary>
-        protected virtual Task<RefreshConnectionAuthenticationResult> RefreshConnectionAuthenticationAsync(string connectionToken, DateTimeOffset expireTime, IEnumerable<Claim>? claims = null, CancellationToken cancellationToken = default)
+        protected virtual Task<RefreshConnectionAuthenticationResult> RefreshConnectionAuthenticationAsync(string connectionToken, RefreshConnectionAuthenticationOptions? options = null, CancellationToken cancellationToken = default)
         {
-            return HubContext.RefreshConnectionAuthenticationAsync(connectionToken, expireTime, claims, cancellationToken);
+            return HubContext.RefreshConnectionAuthenticationAsync(connectionToken, options, cancellationToken);
         }
 
         /// <summary>

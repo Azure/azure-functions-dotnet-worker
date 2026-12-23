@@ -7,7 +7,7 @@ namespace Microsoft.Azure.Functions.Worker
 {
     /// <summary>
     /// Refreshes the authentication of a live SignalR client connection without reconnecting and provides a
-    /// <see cref="SignalRConnectionInfo"/> carrying the refreshed access token and its remaining lifetime.
+    /// <see cref="SignalRRefreshResult"/> containing the outcome and, on success, the refreshed token and its lifetime.
     /// </summary>
     public sealed class SignalRRefreshInputAttribute : InputBindingAttribute
     {
@@ -23,16 +23,17 @@ namespace Microsoft.Azure.Functions.Worker
 
         /// <summary>
         /// Gets or sets the connection token of the live client connection to refresh.
+        /// When omitted, the binding reads the X-SignalR-Connection-Token request header.
         /// </summary>
         public string? ConnectionToken { get; set; }
 
         /// <summary>
-        /// Gets or sets the new authentication lifetime, in seconds, applied to the connection.
+        /// Gets or sets the maximum refreshed service access token lifetime in seconds.
         /// </summary>
         public int TokenLifetimeSeconds { get; set; }
 
         /// <summary>
-        /// Gets or sets the user id assigned to the SignalR client.
+        /// Gets or sets the user ID to match against the existing connection identity.
         /// </summary>
         public string? UserId { get; set; }
 
@@ -45,5 +46,11 @@ namespace Microsoft.Azure.Functions.Worker
         /// Gets or sets the claim type list used to filter the claims in the <see cref="IdToken"/>.
         /// </summary>
         public string[]? ClaimTypeList { get; set; }
+
+        /// <summary>
+        /// Gets or sets the Unix-seconds claim in a validated ID token used to update the application authentication deadline.
+        /// When omitted, the existing deadline is preserved.
+        /// </summary>
+        public string? AuthenticationExpiresOnClaimType { get; set; }
     }
 }

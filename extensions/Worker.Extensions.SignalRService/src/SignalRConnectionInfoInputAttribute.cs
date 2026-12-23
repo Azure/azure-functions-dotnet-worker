@@ -34,5 +34,17 @@ namespace Microsoft.Azure.Functions.Worker
         /// Gets or sets the claim type list used to filter the claims in the <see cref="IdToken"/>.
         /// </summary>
         public string[]? ClaimTypeList { get; set; }
+
+        /// <summary>Gets or sets whether to return the service token lifetime for authentication refresh.</summary>
+        public bool EnableAuthenticationRefresh { get; set; }
+
+        /// <summary>Gets or sets the maximum service access token lifetime in seconds.</summary>
+        public int TokenLifetimeSeconds { get; set; }
+
+        /// <summary>Gets or sets whether the connection closes when application authentication expires.</summary>
+        public bool CloseOnAuthenticationExpiration { get; set; }
+
+        /// <summary>Gets or sets the Unix-seconds claim in a validated ID token used to set the application authentication deadline.</summary>
+        public string? AuthenticationExpiresOnClaimType { get; set; }
     }
 }

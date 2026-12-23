@@ -6,5 +6,5 @@
 
 ### Microsoft.Azure.Functions.Worker.Extensions.SignalRService <version>
 
-- Added serverless authentication refresh support. Use the new `[SignalRRefreshInput]` binding to refresh a live SignalR client connection's authentication (and application claims) without reconnecting; it binds a `SignalRConnectionInfo` carrying the refreshed access token and `TokenLifetimeSeconds`. .NET isolated hubs can also call `ServerlessHub.RefreshConnectionAuthenticationAsync`/`GetConnectionClaimsAsync` directly.
+- Added serverless authentication refresh support. Use `[SignalRRefreshInput]` with `SignalRRefreshResult` to refresh a live connection without reconnecting and map the outcome to an HTTP response. Set `EnableAuthenticationRefresh` on the negotiate binding to return the token lifetime. Set `AuthenticationExpiresOnClaimType` explicitly on negotiate and refresh to derive the application authentication deadline from an already validated ID token. .NET isolated hubs can also call `ServerlessHub.RefreshConnectionAuthenticationAsync`/`GetConnectionClaimsAsync` directly.
 - `SignalRConnectionInfo` now includes `TokenLifetimeSeconds` so a refresh-aware client can schedule its refresh before the token expires.

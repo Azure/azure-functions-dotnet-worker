@@ -6,8 +6,8 @@ using Microsoft.Azure.Functions.Worker.Extensions.Abstractions;
 namespace Microsoft.Azure.Functions.Worker
 {
     /// <summary>
-    /// Refreshes the authentication of a live SignalR client connection without reconnecting and provides a
-    /// <see cref="SignalRRefreshResult"/> containing the outcome and, on success, the refreshed token and its lifetime.
+    /// Refreshes the authentication of a live SignalR client connection without reconnecting.
+    /// Provides a <see cref="SignalRRefreshResult"/> containing the outcome and, on success, the refreshed token and its lifetime.
     /// </summary>
     public sealed class SignalRRefreshInputAttribute : InputBindingAttribute
     {
@@ -23,7 +23,8 @@ namespace Microsoft.Azure.Functions.Worker
 
         /// <summary>
         /// Gets or sets the connection token of the live client connection to refresh.
-        /// When omitted, the binding reads the X-SignalR-Connection-Token request header.
+        /// When omitted, the binding reads the X-SignalR-Connection-Token header if an HTTP request is available.
+        /// Set this property for non-HTTP-triggered functions.
         /// </summary>
         public string? ConnectionToken { get; set; }
 

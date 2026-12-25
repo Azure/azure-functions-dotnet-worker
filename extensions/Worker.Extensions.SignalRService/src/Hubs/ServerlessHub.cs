@@ -79,6 +79,14 @@ namespace Microsoft.Azure.Functions.Worker.SignalRService
         }
 
         /// <summary>
+        /// Negotiates a connection and returns the service access token lifetime for authentication refresh.
+        /// </summary>
+        protected virtual Task<NegotiationResult> NegotiateWithTokenLifetimeAsync(NegotiationOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            return HubContext.NegotiateWithTokenLifetimeAsync(options ?? DefaultNegotiateOptions, cancellationToken);
+        }
+
+        /// <summary>
         /// Refreshes auth expiration and optional claims for an active connection, then returns a refreshed service access token.
         /// </summary>
         protected virtual Task<RefreshConnectionAuthenticationResult> RefreshConnectionAuthenticationAsync(string connectionToken, RefreshConnectionAuthenticationOptions? options = null, CancellationToken cancellationToken = default)

@@ -36,7 +36,7 @@ namespace Microsoft.Azure.Functions.Worker
         /// </summary>
         public string[]? ClaimTypeList { get; set; }
 
-        /// <summary>Gets or sets whether to return the service token lifetime for authentication refresh.</summary>
+        /// <summary>Gets or sets whether negotiated connections support authentication refresh and return the service token lifetime.</summary>
         public bool EnableAuthenticationRefresh { get; set; }
 
         /// <summary>Gets or sets the maximum service access token lifetime in seconds.</summary>

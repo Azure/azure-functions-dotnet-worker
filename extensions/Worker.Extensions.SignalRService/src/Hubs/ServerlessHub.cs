@@ -1,8 +1,10 @@
-﻿// Copyright (c) .NET Foundation. All rights reserved.
+// Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Azure.Core.Serialization;
 using Microsoft.AspNetCore.SignalR;
@@ -74,6 +76,30 @@ namespace Microsoft.Azure.Functions.Worker.SignalRService
                 Url = negotiateResponse.Url,
                 AccessToken = negotiateResponse.AccessToken,
             });
+        }
+
+        /// <summary>
+        /// Negotiates a connection and returns the service access token lifetime for authentication refresh.
+        /// </summary>
+        protected virtual Task<NegotiationResult> NegotiateWithTokenLifetimeAsync(NegotiationOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            return HubContext.NegotiateWithTokenLifetimeAsync(options ?? DefaultNegotiateOptions, cancellationToken);
+        }
+
+        /// <summary>
+        /// Refreshes auth expiration and optional claims for an active connection, then returns a refreshed service access token.
+        /// </summary>
+        protected virtual Task<RefreshConnectionAuthenticationResult> RefreshConnectionAuthenticationAsync(string connectionToken, RefreshConnectionAuthenticationOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            return HubContext.RefreshConnectionAuthenticationAsync(connectionToken, options, cancellationToken);
+        }
+
+        /// <summary>
+        /// Gets the current claims for an active connection.
+        /// </summary>
+        protected virtual Task<ConnectionClaims> GetConnectionClaimsAsync(string connectionToken, CancellationToken cancellationToken = default)
+        {
+            return HubContext.GetConnectionClaimsAsync(connectionToken, cancellationToken);
         }
 
         [AttributeUsage(AttributeTargets.Class)]

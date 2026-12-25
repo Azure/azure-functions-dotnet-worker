@@ -36,6 +36,18 @@ namespace Microsoft.Azure.Functions.Worker
         /// </summary>
         public string[]? ClaimTypeList { get; set; }
 
+        /// <summary>Gets or sets whether negotiated connections support authentication refresh and return the service token lifetime.</summary>
+        public bool EnableAuthenticationRefresh { get; set; }
+
+        /// <summary>Gets or sets the maximum service access token lifetime in seconds.</summary>
+        public int TokenLifetimeSeconds { get; set; }
+
+        /// <summary>Gets or sets whether the connection closes when application authentication expires.</summary>
+        public bool CloseOnAuthenticationExpiration { get; set; }
+
+        /// <summary>Gets or sets the Unix-seconds claim in a validated ID token used to set the application authentication deadline.</summary>
+        public string? AuthenticationExpiresOnClaimType { get; set; }
+
         public SignalRNegotiationInputAttribute(string hubName, string connectionStringSetting)
         {
             HubName = hubName;

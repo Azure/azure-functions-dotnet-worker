@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See License.txt in the project root for license information.
 
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Azure.Core.Serialization;
 using Microsoft.AspNetCore.SignalR;
@@ -52,6 +53,24 @@ namespace Microsoft.Azure.Functions.Worker.SignalRService
                 Url = negotiateResponse.Url,
                 AccessToken = negotiateResponse.AccessToken,
             });
+        }
+
+        /// <inheritdoc/>
+        protected override Task<NegotiationResult> NegotiateWithTokenLifetimeAsync(NegotiationOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            return HubContext.NegotiateWithTokenLifetimeAsync(options ?? DefaultNegotiateOptions, cancellationToken);
+        }
+
+        /// <inheritdoc/>
+        protected override Task<RefreshConnectionAuthenticationResult> RefreshConnectionAuthenticationAsync(string connectionToken, RefreshConnectionAuthenticationOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            return HubContext.RefreshConnectionAuthenticationAsync(connectionToken, options, cancellationToken);
+        }
+
+        /// <inheritdoc/>
+        protected override Task<ConnectionClaims> GetConnectionClaimsAsync(string connectionToken, CancellationToken cancellationToken = default)
+        {
+            return HubContext.GetConnectionClaimsAsync(connectionToken, cancellationToken);
         }
     }
 }

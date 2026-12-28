@@ -313,6 +313,127 @@ namespace Microsoft.Azure.Functions.Sdk.Generator.FunctionMetadataProvider.Tests
                     languageVersion: languageVersion);
             }
 
+            [Fact]
+            public async Task FunctionWithInheritedTriggerAttributeIsNotMissingBindings()
+            {
+                var inputCode = @"using System;
+                    using Microsoft.Azure.Functions.Worker;
+                    using Microsoft.Azure.Functions.Worker.Extensions.Abstractions;
+
+                    namespace FunctionApp
+                    {
+                        public class BaseCustomTriggerAttribute : TriggerBindingAttribute
+                        {
+                        }
+
+                        public sealed class MyCustomTriggerAttribute : BaseCustomTriggerAttribute
+                        {
+                        }
+
+                        public class FunctionClass
+                        {
+                            [Function(""MyFunc"")]
+                            public void Run([MyCustomTrigger] string req)
+                            {
+                                throw new NotImplementedException();
+                            }
+                        }
+                    }";
+
+                string expectedGeneratedFileName = "GeneratedFunctionMetadataProvider.g.cs";
+                string expectedOutput = MetadataProviderOutputWithSingleFunction(
+                    "MyFunc",
+                    "FunctionApp.FunctionClass.Run",
+                    """{""name"":""req"",""type"":""myCustomTrigger"",""direction"":""In"",""dataType"":""String""}""");
+
+                await TestHelpers.RunTestAsync<FunctionMetadataProviderGenerator>(
+                    referencedExtensionAssemblies,
+                    inputCode,
+                    expectedGeneratedFileName,
+                    expectedOutput);
+            }
+
+            [Fact]
+            public async Task FunctionWithoutBindingsInReferencedAssemblyFails()
+            {
+                var inputCode = @"using System;
+                    using Microsoft.Azure.Functions.Worker;
+
+                    namespace FunctionApp
+                    {
+                        public class FunctionClass
+                        {
+                            [Function(""OutputOnlyFunc"")]
+                            [QueueOutput(""queue"")]
+                            public string Run(string req)
+                            {
+                                throw new NotImplementedException();
+                            }
+                        }
+                    }";
+
+                var libraryCode = @"using System;
+                    using Microsoft.Azure.Functions.Worker;
+
+                    namespace Library
+                    {
+                        public class LibraryFunctionClass
+                        {
+                            [Function(""LibraryFunc"")]
+                            public void Run(string req)
+                            {
+                                throw new NotImplementedException();
+                            }
+                        }
+                    }";
+
+                string expectedGeneratedFileName = "GeneratedFunctionMetadataProvider.g.cs";
+                string expectedOutput = MetadataProviderOutputWithSingleFunction(
+                    "OutputOnlyFunc",
+                    "FunctionApp.FunctionClass.Run",
+                    """{""name"":""$return"",""type"":""queue"",""direction"":""Out"",""queueName"":""queue""}""");
+
+                var expectedDiagnosticResults = new List<DiagnosticResult>
+                {
+                    new DiagnosticResult(DiagnosticDescriptors.FunctionMissingBindings)
+                        .WithArguments("LibraryFunc", "Library.LibraryFunctionClass.Run")
+                };
+
+                await TestHelpers.RunTestAsync<FunctionMetadataProviderGenerator>(
+                    referencedExtensionAssemblies,
+                    inputCode,
+                    expectedGeneratedFileName,
+                    expectedOutput,
+                    expectedDiagnosticResults,
+                    configureTestState: testState =>
+                    {
+                        testState.AdditionalProjects["Library"].Sources.Add(libraryCode);
+                        testState.AdditionalProjects["Library"].AdditionalReferences.Add(referencedExtensionAssemblies[0]);
+                        testState.AdditionalProjectReferences.Add("Library");
+                    });
+            }
+
+            private static string MetadataProviderOutputWithSingleFunction(string name, string entryPoint, string rawBinding)
+            {
+                const string metadataList = "var metadataList = new List<IFunctionMetadata>();";
+
+                return EmptyMetadataProviderOutput.Replace(metadataList, $$"""
+                    {{metadataList}}
+                                var Function0RawBindings = new List<string>();
+                                Function0RawBindings.Add(@"{{rawBinding}}");
+
+                                var Function0 = new DefaultFunctionMetadata
+                                {
+                                    Language = "dotnet-isolated",
+                                    Name = "{{name}}",
+                                    EntryPoint = "{{entryPoint}}",
+                                    RawBindings = Function0RawBindings,
+                                    ScriptFile = "TestProject.dll"
+                                };
+                                metadataList.Add(Function0);
+                    """);
+            }
+
             [Theory]
             [InlineData(LanguageVersion.CSharp7_3)]
             [InlineData(LanguageVersion.CSharp8)]

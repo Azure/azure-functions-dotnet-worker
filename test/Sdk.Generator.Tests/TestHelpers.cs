@@ -35,7 +35,8 @@ namespace Microsoft.Azure.Functions.Sdk.Generator.Tests
             IDictionary<string, string>? buildPropertiesDictionary = null,
             string? generatedCodeNamespace = null,
             LanguageVersion? languageVersion = null,
-            bool runInsideAzureFunctionProject = true) where TSourceGenerator : ISourceGenerator, new()
+            bool runInsideAzureFunctionProject = true,
+            Action<SolutionState>? configureTestState = null) where TSourceGenerator : ISourceGenerator, new()
         {
             CSharpSourceGeneratorVerifier<TSourceGenerator>.Test test = new()
             {
@@ -89,6 +90,8 @@ namespace Microsoft.Azure.Functions.Sdk.Generator.Tests
             {
                 test.TestState.ExpectedDiagnostics.AddRange(expectedDiagnosticResults);
             }
+
+            configureTestState?.Invoke(test.TestState);
 
             return test.RunAsync();
         }

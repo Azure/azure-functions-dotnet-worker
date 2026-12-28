@@ -283,6 +283,13 @@ namespace Microsoft.Azure.Functions.Sdk.Generator.FunctionMetadataProvider.Tests
                             {
                                 throw new NotImplementedException();
                             }
+
+                            [Function(""MyRetryFunc"")]
+                            [FixedDelayRetry(5, ""00:00:10"")]
+                            public void RunWithRetry(string req)
+                            {
+                                throw new NotImplementedException();
+                            }
                         }
                     }";
 
@@ -292,7 +299,9 @@ namespace Microsoft.Azure.Functions.Sdk.Generator.FunctionMetadataProvider.Tests
                 var expectedDiagnosticResults = new List<DiagnosticResult>
                 {
                     new DiagnosticResult(DiagnosticDescriptors.FunctionMissingBindings)
-                        .WithArguments("MyFunc", "FunctionApp.FunctionClass.Run")
+                        .WithArguments("MyFunc", "FunctionApp.FunctionClass.Run"),
+                    new DiagnosticResult(DiagnosticDescriptors.FunctionMissingBindings)
+                        .WithArguments("MyRetryFunc", "FunctionApp.FunctionClass.RunWithRetry")
                 };
 
                 await TestHelpers.RunTestAsync<FunctionMetadataProviderGenerator>(

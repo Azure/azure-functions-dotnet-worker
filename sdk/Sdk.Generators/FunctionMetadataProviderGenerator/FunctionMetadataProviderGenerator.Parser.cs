@@ -66,14 +66,8 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Generators
                         ScriptFile = scriptFile
                     };
 
-                    if (!TryGetBindings(method, out IList<IDictionary<string, object>>? bindings, out bool hasHttpTrigger, out GeneratorRetryOptions? retryOptions))
+                    if (!TryGetBindings(method, funcName, out IList<IDictionary<string, object>>? bindings, out bool hasHttpTrigger, out GeneratorRetryOptions? retryOptions))
                     {
-                        continue;
-                    }
-
-                    if (bindings!.Count == 0)
-                    {
-                        _context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.FunctionMissingBindings, Location.None, funcName, newFunction.EntryPoint));
                         continue;
                     }
 
@@ -95,7 +89,7 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Generators
                 return result;
             }
 
-            private bool TryGetBindings(IMethodSymbol method, out IList<IDictionary<string, object>>? bindings, out bool hasHttpTrigger, out GeneratorRetryOptions? validatedRetryOptions)
+            private bool TryGetBindings(IMethodSymbol method, string? funcName, out IList<IDictionary<string, object>>? bindings, out bool hasHttpTrigger, out GeneratorRetryOptions? validatedRetryOptions)
             {
                 hasHttpTrigger = false;
                 validatedRetryOptions = null;
@@ -109,6 +103,14 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Generators
                 }
 
                 var listSize = methodOutputBindings!.Count + parameterInputAndTriggerBindings!.Count + returnTypeBindings!.Count;
+
+                if (listSize == 0)
+                {
+                    _context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.FunctionMissingBindings, Location.None, funcName, FunctionsUtil.GetFullyQualifiedMethodName(method)));
+                    bindings = null;
+                    return false;
+                }
+
                 var result = new List<IDictionary<string, object>>(listSize);
 
                 result.AddRange(methodOutputBindings);

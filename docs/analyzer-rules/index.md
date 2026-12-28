@@ -20,6 +20,7 @@ This page lists all analyzer rules shipped with the Azure Functions .NET Worker 
 | [AZFW0012](AZFW0012.md) | Error | Invalid retry options |
 | [AZFW0013](AZFW0013.md) | Error | Unable to parse binding argument |
 | [AZFW0017](AZFW0017.md) | Error | Duplicate function name |
+| [AZFW0021](AZFW0021.md) | Error | Function has no bindings |
 
 ## Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore
 

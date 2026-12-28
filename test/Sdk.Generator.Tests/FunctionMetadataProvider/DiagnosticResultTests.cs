@@ -267,6 +267,50 @@ namespace Microsoft.Azure.Functions.Sdk.Generator.FunctionMetadataProvider.Tests
             [InlineData(LanguageVersion.CSharp10)]
             [InlineData(LanguageVersion.CSharp11)]
             [InlineData(LanguageVersion.Latest)]
+            public async Task FunctionWithoutBindingsFails(LanguageVersion languageVersion)
+            {
+                var inputCode = @"using System;
+                    using System.Threading.Tasks;
+                    using Microsoft.Azure.Functions.Worker;
+                    using Microsoft.Azure.Functions.Worker.Http;
+
+                    namespace FunctionApp
+                    {
+                        public class FunctionClass
+                        {
+                            [Function(""MyFunc"")]
+                            public void Run(string req)
+                            {
+                                throw new NotImplementedException();
+                            }
+                        }
+                    }";
+
+                string expectedGeneratedFileName = "GeneratedFunctionMetadataProvider.g.cs";
+                string expectedOutput = EmptyMetadataProviderOutput;
+
+                var expectedDiagnosticResults = new List<DiagnosticResult>
+                {
+                    new DiagnosticResult(DiagnosticDescriptors.FunctionMissingBindings)
+                        .WithArguments("MyFunc", "FunctionApp.FunctionClass.Run")
+                };
+
+                await TestHelpers.RunTestAsync<FunctionMetadataProviderGenerator>(
+                    referencedExtensionAssemblies,
+                    inputCode,
+                    expectedGeneratedFileName,
+                    expectedOutput,
+                    expectedDiagnosticResults,
+                    languageVersion: languageVersion);
+            }
+
+            [Theory]
+            [InlineData(LanguageVersion.CSharp7_3)]
+            [InlineData(LanguageVersion.CSharp8)]
+            [InlineData(LanguageVersion.CSharp9)]
+            [InlineData(LanguageVersion.CSharp10)]
+            [InlineData(LanguageVersion.CSharp11)]
+            [InlineData(LanguageVersion.Latest)]
             public async Task DuplicateFunctionNamesFails(LanguageVersion languageVersion)
             {
                 var inputCode = @"using System;

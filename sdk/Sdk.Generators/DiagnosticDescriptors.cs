@@ -76,5 +76,12 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Generators
                     category: "FunctionMetadataGeneration",
                     severity: DiagnosticSeverity.Error);
 
+        public static DiagnosticDescriptor FunctionMissingBindings { get; }
+                = Create(id: "AZFW0021",
+                    title: "Function has no bindings.",
+                    messageFormat: "The function '{0}' ({1}) does not declare any bindings. A function must have a trigger binding.",
+                    category: "FunctionMetadataGeneration",
+                    severity: DiagnosticSeverity.Error);
+
     }
 }

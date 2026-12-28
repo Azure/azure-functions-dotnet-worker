@@ -71,6 +71,12 @@ namespace Microsoft.Azure.Functions.Worker.Sdk.Generators
                         continue;
                     }
 
+                    if (bindings!.Count == 0)
+                    {
+                        _context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.FunctionMissingBindings, Location.None, funcName, newFunction.EntryPoint));
+                        continue;
+                    }
+
                     if (hasHttpTrigger)
                     {
                         newFunction.IsHttpTrigger = true;
